@@ -1,0 +1,166 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { ClipboardList, Check } from "lucide-react";
+import { toast } from "sonner";
+import { gerarEventosImportacao, type EventoGerado } from "@/lib/evento-engine";
+
+export default function Previa() {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [eventos, setEventos] = useState<(EventoGerado & { _pago: boolean; _data_liq: string })[]>([]);
+  const queryClient = useQueryClient();
+
+  const { data: importacoes = [] } = useQuery({
+    queryKey: ["importacoes"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("importacoes").select("*").order("importacao_id");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
+  };
+
+  const gerarPrevia = () => {
+    const selected = importacoes.filter(i => selectedIds.includes(i.importacao_id));
+    const allEventos: typeof eventos = [];
+    for (const imp of selected) {
+      const evts = gerarEventosImportacao(imp as any, {}, 5.0); // Default PTAX 5.0
+      allEventos.push(...evts.map(e => ({ ...e, _pago: false, _data_liq: "" })));
+    }
+    setEventos(allEventos);
+  };
+
+  const confirmarMutation = useMutation({
+    mutationFn: async () => {
+      for (const e of eventos) {
+        const payload = {
+          importacao_id: e.importacao_id,
+          evento_key: e.evento_key,
+          categoria_id: e.categoria_id,
+          fornecedor_id: e.fornecedor_id,
+          competencia: e.competencia,
+          vencimento: e.vencimento,
+          valor_brl: e.valor_brl,
+          pago: e._pago,
+          data_liquidacao: e._data_liq || null,
+          descricao: e.descricao,
+          numero_pedido: e.numero_pedido,
+          parcela_n: e.parcela_n,
+        };
+        // Upsert by evento_key
+        const { data: existing } = await supabase.from("eventos_financeiros").select("id").eq("evento_key", e.evento_key).maybeSingle();
+        if (existing) {
+          await supabase.from("eventos_financeiros").update(payload).eq("id", existing.id);
+        } else {
+          await supabase.from("eventos_financeiros").insert(payload);
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["eventos_financeiros"] });
+      toast.success(`${eventos.length} eventos confirmados!`);
+      setEventos([]);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Prévia de Pagamentos</h1>
+        <p className="text-sm text-muted-foreground">Gere e revise eventos antes de confirmar</p>
+      </div>
+
+      <Card className="glass-card">
+        <CardHeader><CardTitle className="text-lg">Selecione os Pedidos</CardTitle></CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {importacoes.map(imp => (
+              <label key={imp.importacao_id} className="flex items-center gap-1.5 cursor-pointer border rounded-md px-3 py-1.5 text-sm hover:bg-muted/50 transition-colors">
+                <Checkbox
+                  checked={selectedIds.includes(imp.importacao_id)}
+                  onCheckedChange={() => toggleSelect(imp.importacao_id)}
+                />
+                <span className="font-mono">{imp.importacao_id}</span>
+              </label>
+            ))}
+          </div>
+          <Button onClick={gerarPrevia} disabled={selectedIds.length === 0}>
+            <ClipboardList className="w-4 h-4 mr-1" /> Gerar Prévia ({selectedIds.length} selecionados)
+          </Button>
+        </CardContent>
+      </Card>
+
+      {eventos.length > 0 && (
+        <Card className="glass-card">
+          <CardHeader>
+            <div className="flex justify-between items-center">
+              <CardTitle className="text-lg">{eventos.length} Eventos Gerados</CardTitle>
+              <Button onClick={() => confirmarMutation.mutate()} disabled={confirmarMutation.isPending}>
+                <Check className="w-4 h-4 mr-1" /> {confirmarMutation.isPending ? "Confirmando..." : "Confirmar → Eventos"}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Importação</TableHead>
+                  <TableHead>Categoria</TableHead>
+                  <TableHead>Descrição</TableHead>
+                  <TableHead>Vencimento</TableHead>
+                  <TableHead>Valor BRL</TableHead>
+                  <TableHead>Pago</TableHead>
+                  <TableHead>Data Liquidação</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {eventos.map((e, i) => (
+                  <TableRow key={e.evento_key}>
+                    <TableCell className="font-mono text-xs">{e.importacao_id}</TableCell>
+                    <TableCell><Badge variant="outline" className="text-xs">{e.categoria_id}</Badge></TableCell>
+                    <TableCell className="text-sm">{e.descricao}</TableCell>
+                    <TableCell className="text-sm">{e.vencimento || "—"}</TableCell>
+                    <TableCell className="font-mono text-sm">{e.valor_brl.toFixed(2)}</TableCell>
+                    <TableCell>
+                      <Checkbox
+                        checked={e._pago}
+                        onCheckedChange={(v) => {
+                          const ne = [...eventos];
+                          ne[i]._pago = !!v;
+                          setEventos(ne);
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        type="date"
+                        className="w-36 h-8 text-xs"
+                        value={e._data_liq}
+                        onChange={(ev) => {
+                          const ne = [...eventos];
+                          ne[i]._data_liq = ev.target.value;
+                          setEventos(ne);
+                        }}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
