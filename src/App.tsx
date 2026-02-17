@@ -3,7 +3,14 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Index from "./pages/Index";
+import { AppLayout } from "@/components/AppLayout";
+import Importacoes from "./pages/Importacoes";
+import Desembaraco from "./pages/Desembaraco";
+import Cambio from "./pages/Cambio";
+import Cadastros from "./pages/Cadastros";
+import Previa from "./pages/Previa";
+import Eventos from "./pages/Eventos";
+import Recebiveis from "./pages/Recebiveis";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -14,11 +21,18 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <AppLayout>
+          <Routes>
+            <Route path="/" element={<Importacoes />} />
+            <Route path="/desembaraco" element={<Desembaraco />} />
+            <Route path="/cambio" element={<Cambio />} />
+            <Route path="/cadastros" element={<Cadastros />} />
+            <Route path="/previa" element={<Previa />} />
+            <Route path="/eventos" element={<Eventos />} />
+            <Route path="/recebiveis" element={<Recebiveis />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </AppLayout>
       </BrowserRouter>
     </TooltipProvider>
   </QueryClientProvider>
