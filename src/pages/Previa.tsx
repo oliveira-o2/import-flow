@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { ClipboardList, Check } from "lucide-react";
 import { toast } from "sonner";
 import { gerarEventosImportacao, type EventoGerado } from "@/lib/evento-engine";
+import { fmtDate, fmtMoney } from "@/lib/formatters";
 
 export default function Previa() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -26,6 +27,31 @@ export default function Previa() {
     },
   });
 
+  const { data: regrasMap = {} } = useQuery({
+    queryKey: ["regras_com_parcelas"],
+    queryFn: async () => {
+      const { data: regras } = await supabase.from("regras_pagamento").select("*");
+      const { data: parcelas } = await supabase.from("regras_pagamento_parcelas").select("*").order("parcela_n");
+      const map: Record<string, any> = {};
+      for (const r of regras || []) {
+        map[r.regra_id] = {
+          ...r,
+          parcelas: (parcelas || []).filter(p => p.regra_id === r.regra_id),
+        };
+      }
+      return map;
+    },
+  });
+
+  const { data: categorias = [] } = useQuery({
+    queryKey: ["categorias"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("categorias").select("*");
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
   };
@@ -33,8 +59,16 @@ export default function Previa() {
   const gerarPrevia = () => {
     const selected = importacoes.filter(i => selectedIds.includes(i.importacao_id));
     const allEventos: typeof eventos = [];
+    const categoriaIds = new Set(categorias.map(c => c.categoria_id));
+
     for (const imp of selected) {
-      const evts = gerarEventosImportacao(imp as any, {}, 5.0); // Default PTAX 5.0
+      const evts = gerarEventosImportacao(imp as any, regrasMap as any, 5.0);
+      for (const e of evts) {
+        if (!categoriaIds.has(e.categoria_id)) {
+          toast.error(`Categoria "${e.categoria_id}" não cadastrada. Cadastre antes de gerar.`);
+          return;
+        }
+      }
       allEventos.push(...evts.map(e => ({ ...e, _pago: false, _data_liq: "" })));
     }
     setEventos(allEventos);
@@ -57,7 +91,6 @@ export default function Previa() {
           numero_pedido: e.numero_pedido,
           parcela_n: e.parcela_n,
         };
-        // Upsert by evento_key
         const { data: existing } = await supabase.from("eventos_financeiros").select("id").eq("evento_key", e.evento_key).maybeSingle();
         if (existing) {
           await supabase.from("eventos_financeiros").update(payload).eq("id", existing.id);
@@ -130,8 +163,8 @@ export default function Previa() {
                     <TableCell className="font-mono text-xs">{e.importacao_id}</TableCell>
                     <TableCell><Badge variant="outline" className="text-xs">{e.categoria_id}</Badge></TableCell>
                     <TableCell className="text-sm">{e.descricao}</TableCell>
-                    <TableCell className="text-sm">{e.vencimento || "—"}</TableCell>
-                    <TableCell className="font-mono text-sm">{e.valor_brl.toFixed(2)}</TableCell>
+                    <TableCell className="text-sm">{fmtDate(e.vencimento)}</TableCell>
+                    <TableCell className="font-mono text-sm">{fmtMoney(e.valor_brl)}</TableCell>
                     <TableCell>
                       <Checkbox
                         checked={e._pago}

@@ -10,13 +10,22 @@ interface ImportacaoParaEventos {
   cif_pagamento_separado: boolean;
   adiantamento_ativo: boolean;
   adiantamento_percentual: number;
-  frete_int_fornecedor_id: string | null;
-  frete_nac_fornecedor_id: string | null;
+  adiantamento_regra_id: string | null;
+  saldo_regra_id: string | null;
+  frete_regra_id: string | null;
+  frete_fornecedor_id: string | null;
+  desembaraco_regra_id: string | null;
+  desembaraco_fornecedor_id: string | null;
+  transporte_regra_id: string | null;
+  transporte_fornecedor_id: string | null;
+  valor_frete_nac_brl: number;
+  valor_desembaraco_brl: number;
   data_pedido: string | null;
   embarque_prev: string | null;
   eta_prev: string | null;
-  bl_prev: string | null;
   desembaraco_prev: string | null;
+  liberado_prev: string | null;
+  recebido_prev: string | null;
 }
 
 interface RegraParcelaRow {
@@ -51,31 +60,51 @@ function getDataBase(imp: ImportacaoParaEventos, momento: string): Date | null {
     PEDIDO: imp.data_pedido,
     EMBARQUE: imp.embarque_prev,
     ETA: imp.eta_prev,
-    BL: imp.bl_prev,
     DESEMBARACO: imp.desembaraco_prev,
+    LIBERADO: imp.liberado_prev,
+    RECEBIDO: imp.recebido_prev,
   };
   const d = map[momento];
-  return d ? new Date(d) : null;
+  return d ? new Date(d + "T12:00:00") : null;
 }
 
 function gerarEventosRegra(
   imp: ImportacaoParaEventos,
-  regra: RegraRow | null,
+  regraId: string | null,
+  regras: Record<string, RegraRow>,
   valorBase: number,
   categoriaId: string,
   fornecedorId: string | null,
-  prefixoKey: string
+  prefixoKey: string,
+  dataFallback: string | null
 ): EventoGerado[] {
-  if (!regra || regra.parcelas.length === 0) {
-    // Single event, no installments
+  // CASH = pagamento à vista na data do evento
+  if (!regraId || regraId === "CASH") {
     return [{
       importacao_id: imp.importacao_id,
       evento_key: `${imp.importacao_id}|${prefixoKey}`,
       categoria_id: categoriaId,
       fornecedor_id: fornecedorId,
-      competencia: imp.data_pedido,
-      vencimento: imp.data_pedido,
-      valor_brl: valorBase,
+      competencia: dataFallback,
+      vencimento: dataFallback,
+      valor_brl: Math.round(valorBase * 100) / 100,
+      descricao: `${categoriaId} - ${imp.importacao_id}`,
+      numero_pedido: imp.numero_pedido,
+      parcela_n: null,
+      pago: false,
+    }];
+  }
+
+  const regra = regras[regraId];
+  if (!regra || regra.parcelas.length === 0) {
+    return [{
+      importacao_id: imp.importacao_id,
+      evento_key: `${imp.importacao_id}|${prefixoKey}`,
+      categoria_id: categoriaId,
+      fornecedor_id: fornecedorId,
+      competencia: dataFallback,
+      vencimento: dataFallback,
+      valor_brl: Math.round(valorBase * 100) / 100,
       descricao: `${categoriaId} - ${imp.importacao_id}`,
       numero_pedido: imp.numero_pedido,
       parcela_n: null,
@@ -113,63 +142,31 @@ export function gerarEventosImportacao(
   const valorProdutoBrl = imp.valor_pedido_moeda * ptaxBrl;
   const valorFreteBrl = imp.valor_frete_moeda * ptaxBrl;
 
-  // 1. Adiantamento
+  // 1. Adiantamento + Saldo
   if (imp.adiantamento_ativo && imp.adiantamento_percentual > 0) {
     const valorAdiant = valorProdutoBrl * imp.adiantamento_percentual / 100;
-    eventos.push({
-      importacao_id: imp.importacao_id,
-      evento_key: `${imp.importacao_id}|ADIANTAMENTO`,
-      categoria_id: "ADIANTAMENTO",
-      fornecedor_id: imp.fornecedor_id,
-      competencia: imp.data_pedido,
-      vencimento: imp.data_pedido,
-      valor_brl: Math.round(valorAdiant * 100) / 100,
-      descricao: `Adiantamento ${imp.adiantamento_percentual}% - ${imp.importacao_id}`,
-      numero_pedido: imp.numero_pedido,
-      parcela_n: null,
-      pago: false,
-    });
+    eventos.push(...gerarEventosRegra(imp, imp.adiantamento_regra_id, regras, valorAdiant, "ADIANTAMENTO", imp.fornecedor_id, "ADIANTAMENTO", imp.data_pedido));
+
+    const valorSaldo = valorProdutoBrl * (100 - imp.adiantamento_percentual) / 100;
+    eventos.push(...gerarEventosRegra(imp, imp.saldo_regra_id, regras, valorSaldo, "FINIMP", imp.fornecedor_id, "FINIMP", imp.data_pedido));
+  } else {
+    eventos.push(...gerarEventosRegra(imp, imp.saldo_regra_id, regras, valorProdutoBrl, "FINIMP", imp.fornecedor_id, "FINIMP", imp.data_pedido));
   }
 
-  // 2. Saldo (FINIMP or similar)
-  const saldoPerc = imp.adiantamento_ativo ? (100 - imp.adiantamento_percentual) : 100;
-  const valorSaldo = valorProdutoBrl * saldoPerc / 100;
-  const regraSaldo = Object.values(regras).find(r => r.regra_id === "SALDO" || r.regra_id === "FINIMP");
-  eventos.push(...gerarEventosRegra(imp, regraSaldo ?? null, valorSaldo, "FINIMP", imp.fornecedor_id, "FINIMP"));
-
-  // 3. Frete Internacional (FOB always, CIF only if separate payment)
+  // 2. Frete Internacional
   if (imp.tipo_frete === "FOB" || (imp.tipo_frete === "CIF" && imp.cif_pagamento_separado)) {
     const catFrete = imp.tipo_frete === "CIF" ? "FRETE_CIF" : "FRETE_INT";
-    eventos.push({
-      importacao_id: imp.importacao_id,
-      evento_key: `${imp.importacao_id}|${catFrete}`,
-      categoria_id: catFrete,
-      fornecedor_id: imp.frete_int_fornecedor_id,
-      competencia: imp.embarque_prev,
-      vencimento: imp.embarque_prev,
-      valor_brl: Math.round(valorFreteBrl * 100) / 100,
-      descricao: `Frete Internacional - ${imp.importacao_id}`,
-      numero_pedido: imp.numero_pedido,
-      parcela_n: null,
-      pago: false,
-    });
+    eventos.push(...gerarEventosRegra(imp, imp.frete_regra_id, regras, valorFreteBrl, catFrete, imp.frete_fornecedor_id, catFrete, imp.embarque_prev));
   }
 
-  // 4. Frete Nacional
-  if (imp.valor_frete_moeda > 0 || imp.frete_nac_fornecedor_id) {
-    eventos.push({
-      importacao_id: imp.importacao_id,
-      evento_key: `${imp.importacao_id}|FRETE_NAC`,
-      categoria_id: "FRETE_NAC",
-      fornecedor_id: imp.frete_nac_fornecedor_id,
-      competencia: imp.desembaraco_prev,
-      vencimento: imp.desembaraco_prev,
-      valor_brl: 0, // user fills manually or from rules
-      descricao: `Frete Nacional - ${imp.importacao_id}`,
-      numero_pedido: imp.numero_pedido,
-      parcela_n: null,
-      pago: false,
-    });
+  // 3. Desembaraço
+  if (imp.valor_desembaraco_brl > 0) {
+    eventos.push(...gerarEventosRegra(imp, imp.desembaraco_regra_id, regras, imp.valor_desembaraco_brl, "DESEMBARACO", imp.desembaraco_fornecedor_id, "DESEMBARACO", imp.desembaraco_prev));
+  }
+
+  // 4. Transporte Nacional
+  if (imp.valor_frete_nac_brl > 0) {
+    eventos.push(...gerarEventosRegra(imp, imp.transporte_regra_id, regras, imp.valor_frete_nac_brl, "FRETE_NAC", imp.transporte_fornecedor_id, "FRETE_NAC", imp.liberado_prev));
   }
 
   return eventos;

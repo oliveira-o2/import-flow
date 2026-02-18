@@ -8,15 +8,22 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Plus, ArrowLeftRight } from "lucide-react";
+import { Plus, ArrowLeftRight, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { fmtDate, fmtNumber } from "@/lib/formatters";
+import { addDays, format } from "date-fns";
+
+const BCB_URL_USD = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarDia(dataCotacao=@dataCotacao)?@dataCotacao='MM-DD-YYYY'&$top=1&$format=json";
+const BCB_URL_EUR = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaDia(moeda=@moeda,dataCotacao=@dataCotacao)?@moeda='EUR'&@dataCotacao='MM-DD-YYYY'&$top=1&$format=json";
 
 export default function Cambio() {
   const [open, setOpen] = useState(false);
   const [moedaFiltro, setMoedaFiltro] = useState("USD");
   const [form, setForm] = useState({ data: "", moeda: "USD", ptax_realizada: "", ptax_estimada: "", fonte: "", observacao: "" });
+  const [fetchDate, setFetchDate] = useState("");
+  const [fetchMoeda, setFetchMoeda] = useState("USD");
+  const [fetching, setFetching] = useState(false);
   const queryClient = useQueryClient();
 
   const { data: cambios = [] } = useQuery({
@@ -27,6 +34,58 @@ export default function Cambio() {
       return data;
     },
   });
+
+  const fetchPtaxBCB = async () => {
+    if (!fetchDate) { toast.error("Informe a data inicial"); return; }
+    setFetching(true);
+    try {
+      const dt = new Date(fetchDate + "T12:00:00");
+      const formatted = format(dt, "MM-dd-yyyy");
+      
+      let url: string;
+      if (fetchMoeda === "USD") {
+        url = BCB_URL_USD.replace("MM-DD-YYYY", formatted);
+      } else {
+        url = BCB_URL_EUR.replace("MM-DD-YYYY", formatted);
+      }
+
+      const res = await fetch(url);
+      const json = await res.json();
+      const cotacoes = json.value;
+      
+      if (!cotacoes || cotacoes.length === 0) {
+        toast.warning("Nenhuma cotação encontrada para esta data. Tente um dia útil.");
+        return;
+      }
+
+      const cotacao = cotacoes[0];
+      const ptaxVenda = fetchMoeda === "USD" ? cotacao.cotacaoVenda : cotacao.cotacaoVenda;
+      
+      // Upsert into cambio table
+      const { data: existing } = await supabase.from("cambio")
+        .select("id").eq("data", fetchDate).eq("moeda", fetchMoeda).maybeSingle();
+
+      const payload = {
+        data: fetchDate,
+        moeda: fetchMoeda,
+        ptax_realizada: ptaxVenda,
+        fonte: "Banco Central (PTAX)",
+      };
+
+      if (existing) {
+        await supabase.from("cambio").update(payload).eq("id", existing.id);
+      } else {
+        await supabase.from("cambio").insert(payload);
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["cambio"] });
+      toast.success(`PTAX ${fetchMoeda} de ${fmtDate(fetchDate)}: ${fmtNumber(ptaxVenda, 4)}`);
+    } catch (e: any) {
+      toast.error("Erro ao buscar PTAX: " + e.message);
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -39,7 +98,6 @@ export default function Cambio() {
         observacao: form.observacao || null,
       };
 
-      // Upsert by data+moeda
       const existing = cambios.find(c => c.data === form.data);
       if (existing) {
         const { error } = await supabase.from("cambio").update(payload).eq("id", existing.id);
@@ -49,19 +107,15 @@ export default function Cambio() {
         if (error) throw error;
       }
 
-      // If estimada was set, propagate forward
+      // Propagate estimada forward
       if (form.ptax_estimada) {
-        // Get all future dates for this currency that don't have realizada or their own estimada
         const { data: futuros } = await supabase.from("cambio")
-          .select("*")
-          .eq("moeda", form.moeda)
-          .gt("data", form.data)
-          .is("ptax_realizada", null)
-          .order("data");
+          .select("*").eq("moeda", form.moeda).gt("data", form.data)
+          .is("ptax_realizada", null).order("data");
         
         if (futuros) {
           for (const f of futuros) {
-            if (f.ptax_estimada && f.ptax_estimada !== +form.ptax_estimada) break; // Stop at next manual estimate
+            if (f.ptax_estimada && f.ptax_estimada !== +form.ptax_estimada) break;
             await supabase.from("cambio").update({ ptax_estimada: +form.ptax_estimada }).eq("id", f.id);
           }
         }
@@ -123,11 +177,11 @@ export default function Cambio() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label>PTAX Realizada</Label>
-                    <Input type="number" step="0.0001" value={form.ptax_realizada} onChange={(e) => setForm({ ...form, ptax_realizada: e.target.value })} placeholder="5.1234" />
+                    <Input type="number" step="0.0001" value={form.ptax_realizada} onChange={(e) => setForm({ ...form, ptax_realizada: e.target.value })} placeholder="5,1234" />
                   </div>
                   <div className="space-y-2">
                     <Label>PTAX Estimada</Label>
-                    <Input type="number" step="0.0001" value={form.ptax_estimada} onChange={(e) => setForm({ ...form, ptax_estimada: e.target.value })} placeholder="5.2000" />
+                    <Input type="number" step="0.0001" value={form.ptax_estimada} onChange={(e) => setForm({ ...form, ptax_estimada: e.target.value })} placeholder="5,2000" />
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -143,6 +197,32 @@ export default function Cambio() {
           </Dialog>
         </div>
       </div>
+
+      {/* BCB Fetch */}
+      <Card className="glass-card">
+        <CardContent className="p-4">
+          <h3 className="font-semibold text-sm mb-3">Buscar PTAX do Banco Central</h3>
+          <div className="flex items-end gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Data</Label>
+              <Input type="date" className="w-44" value={fetchDate} onChange={(e) => setFetchDate(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Moeda</Label>
+              <Select value={fetchMoeda} onValueChange={setFetchMoeda}>
+                <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="USD">USD</SelectItem>
+                  <SelectItem value="EUR">EUR</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button onClick={fetchPtaxBCB} disabled={fetching}>
+              <Search className="w-4 h-4 mr-1" /> {fetching ? "Buscando..." : "Buscar"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card className="glass-card">
         <Table>
@@ -162,16 +242,16 @@ export default function Cambio() {
               const ativa = getPtaxAtiva(c);
               return (
                 <TableRow key={c.id}>
-                  <TableCell className="font-mono text-sm">{format(new Date(c.data + "T12:00:00"), "dd/MM/yyyy")}</TableCell>
+                  <TableCell className="font-mono text-sm">{fmtDate(c.data)}</TableCell>
                   <TableCell className={c.ptax_realizada ? "font-semibold text-success" : "text-muted-foreground"}>
-                    {c.ptax_realizada?.toFixed(4) || "—"}
+                    {c.ptax_realizada ? fmtNumber(c.ptax_realizada, 4) : "—"}
                   </TableCell>
                   <TableCell className={c.ptax_estimada ? "text-info" : "text-muted-foreground"}>
-                    {c.ptax_estimada?.toFixed(4) || "—"}
+                    {c.ptax_estimada ? fmtNumber(c.ptax_estimada, 4) : "—"}
                   </TableCell>
                   <TableCell>
                     <Badge variant={ativa.tipo === "Realizada" ? "default" : "secondary"} className="text-xs">
-                      {ativa.tipo}: {ativa.valor?.toFixed(4) || "—"}
+                      {ativa.tipo}: {ativa.valor ? fmtNumber(ativa.valor, 4) : "—"}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{c.fonte || "—"}</TableCell>

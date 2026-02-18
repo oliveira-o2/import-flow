@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Download, BarChart3 } from "lucide-react";
+import { Download } from "lucide-react";
+import { fmtDate, fmtMoney } from "@/lib/formatters";
 import { format } from "date-fns";
 
 export default function Eventos() {
@@ -23,6 +24,17 @@ export default function Eventos() {
     },
   });
 
+  const { data: categorias = [] } = useQuery({
+    queryKey: ["categorias"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("categorias").select("*");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const categoriaMap = Object.fromEntries(categorias.map(c => [c.categoria_id, c]));
+
   const filtrados = eventos.filter(e => {
     if (filtroImportacao && !e.importacao_id.toLowerCase().includes(filtroImportacao.toLowerCase())) return false;
     if (filtroCategoria && !e.categoria_id?.toLowerCase().includes(filtroCategoria.toLowerCase())) return false;
@@ -33,21 +45,25 @@ export default function Eventos() {
   const totalPago = filtrados.filter(e => e.pago).reduce((s, e) => s + e.valor_brl, 0);
 
   const exportCSV = () => {
-    const headers = ["Categoria", "Competencia", "DataLiquidacao", "Vencimento", "Descricao", "negotiatorId", "NumeroPedido", "ValorLancamento", "ValorParcela", "ImportacaoID"];
-    const rows = filtrados.map(e => [
-      e.categoria_id || "",
-      e.competencia || "",
-      e.data_liquidacao || "",
-      e.vencimento || "",
-      e.descricao || "",
-      e.fornecedor_id || "",
-      e.numero_pedido || "",
-      e.valor_brl.toFixed(2),
-      e.valor_brl.toFixed(2),
-      e.importacao_id,
-    ]);
+    const headers = ["Categoria", "CategoriaDePara", "Competencia", "DataLiquidacao", "Vencimento", "Descricao", "negotiatorId", "NumeroPedido", "ValorLancamento", "ValorParcela", "ImportacaoID"];
+    const rows = filtrados.map(e => {
+      const cat = categoriaMap[e.categoria_id || ""];
+      return [
+        e.categoria_id || "",
+        cat?.depara_csv || e.categoria_id || "",
+        e.competencia || "",
+        e.data_liquidacao || "",
+        e.vencimento || "",
+        e.descricao || "",
+        e.fornecedor_id || "",
+        e.numero_pedido || "",
+        e.valor_brl.toFixed(2).replace(".", ","),
+        e.valor_brl.toFixed(2).replace(".", ","),
+        e.importacao_id,
+      ];
+    });
     const csv = [headers.join(";"), ...rows.map(r => r.join(";"))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -55,9 +71,6 @@ export default function Eventos() {
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  const fmtDate = (d: string | null) => d ? format(new Date(d + "T12:00:00"), "dd/MM/yyyy") : "—";
-  const fmtMoney = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 
   return (
     <div className="space-y-6">
@@ -69,38 +82,15 @@ export default function Eventos() {
         <Button onClick={exportCSV} variant="outline"><Download className="w-4 h-4 mr-1" /> Exportar CSV</Button>
       </div>
 
-      {/* Summary */}
       <div className="grid grid-cols-3 gap-4">
-        <Card className="glass-card">
-          <CardContent className="p-4">
-            <p className="text-sm text-muted-foreground">Total Pendente</p>
-            <p className="text-xl font-bold text-warning">{fmtMoney(totalPendente)}</p>
-          </CardContent>
-        </Card>
-        <Card className="glass-card">
-          <CardContent className="p-4">
-            <p className="text-sm text-muted-foreground">Total Pago</p>
-            <p className="text-xl font-bold text-success">{fmtMoney(totalPago)}</p>
-          </CardContent>
-        </Card>
-        <Card className="glass-card">
-          <CardContent className="p-4">
-            <p className="text-sm text-muted-foreground">Total Geral</p>
-            <p className="text-xl font-bold">{fmtMoney(totalPendente + totalPago)}</p>
-          </CardContent>
-        </Card>
+        <Card className="glass-card"><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Pendente</p><p className="text-xl font-bold text-warning">{fmtMoney(totalPendente)}</p></CardContent></Card>
+        <Card className="glass-card"><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Pago</p><p className="text-xl font-bold text-success">{fmtMoney(totalPago)}</p></CardContent></Card>
+        <Card className="glass-card"><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Geral</p><p className="text-xl font-bold">{fmtMoney(totalPendente + totalPago)}</p></CardContent></Card>
       </div>
 
-      {/* Filters */}
       <div className="flex gap-4">
-        <div className="space-y-1">
-          <Label className="text-xs">Importação</Label>
-          <Input className="w-48" placeholder="Filtrar..." value={filtroImportacao} onChange={(e) => setFiltroImportacao(e.target.value)} />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Categoria</Label>
-          <Input className="w-48" placeholder="Filtrar..." value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} />
-        </div>
+        <div className="space-y-1"><Label className="text-xs">Importação</Label><Input className="w-48" placeholder="Filtrar..." value={filtroImportacao} onChange={(e) => setFiltroImportacao(e.target.value)} /></div>
+        <div className="space-y-1"><Label className="text-xs">Categoria</Label><Input className="w-48" placeholder="Filtrar..." value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} /></div>
       </div>
 
       <Card className="glass-card">
