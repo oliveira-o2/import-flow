@@ -74,6 +74,39 @@ export type Database = {
         }
         Relationships: []
       }
+      etapas_modelo: {
+        Row: {
+          created_at: string
+          desembaraco_saida_dias: number
+          dias_desembaraco: number
+          dias_preparacao: number
+          ett_dias: number
+          id: string
+          nome: string
+          transporte_nacional_dias: number
+        }
+        Insert: {
+          created_at?: string
+          desembaraco_saida_dias?: number
+          dias_desembaraco?: number
+          dias_preparacao?: number
+          ett_dias?: number
+          id?: string
+          nome: string
+          transporte_nacional_dias?: number
+        }
+        Update: {
+          created_at?: string
+          desembaraco_saida_dias?: number
+          dias_desembaraco?: number
+          dias_preparacao?: number
+          ett_dias?: number
+          id?: string
+          nome?: string
+          transporte_nacional_dias?: number
+        }
+        Relationships: []
+      }
       eventos_financeiros: {
         Row: {
           categoria_id: string | null
@@ -238,108 +271,177 @@ export type Database = {
           adiantamento_ativo: boolean
           adiantamento_forma_id: string | null
           adiantamento_percentual: number
+          adiantamento_regra_id: string | null
           bl_pre_pos: string
           bl_prev: string | null
           cif_pagamento_separado: boolean
           created_at: string
           data_pedido: string | null
+          data_pedido_real: string | null
           desembaraco_forma_id: string | null
+          desembaraco_fornecedor_id: string | null
           desembaraco_prev: string | null
+          desembaraco_real: string | null
+          desembaraco_regra_id: string | null
+          desembaraco_saida_dias: number
+          desembaraco_saida_prev: string | null
+          desembaraco_saida_real: string | null
           detalhamento: string | null
           dias_desembaraco: number
           dias_preparacao: number
           embarque_prev: string | null
+          embarque_real: string | null
           eta_prev: string | null
+          eta_real: string | null
           ett_dias: number
           fornecedor_id: string | null
+          frete_fornecedor_id: string | null
           frete_int_forma_id: string | null
           frete_int_fornecedor_id: string | null
           frete_nac_forma_id: string | null
           frete_nac_fornecedor_id: string | null
+          frete_regra_id: string | null
           grupo_desembaraco_id: string | null
           id: string
           importacao_id: string
           inicio_vendas_prev: string | null
+          liberado_prev: string | null
+          liberado_real: string | null
           moeda: string
           numero_pedido: string | null
+          preparacao_prev: string | null
+          preparacao_real: string | null
+          recebido_prev: string | null
+          recebido_real: string | null
           saldo_forma_id: string | null
+          saldo_regra_id: string | null
           status: string
           tipo_frete: string
+          transporte_fornecedor_id: string | null
           transporte_nacional_dias: number
+          transporte_regra_id: string | null
           updated_at: string
+          valor_desembaraco_brl: number
           valor_frete_moeda: number
+          valor_frete_nac_brl: number
           valor_pedido_moeda: number
         }
         Insert: {
           adiantamento_ativo?: boolean
           adiantamento_forma_id?: string | null
           adiantamento_percentual?: number
+          adiantamento_regra_id?: string | null
           bl_pre_pos?: string
           bl_prev?: string | null
           cif_pagamento_separado?: boolean
           created_at?: string
           data_pedido?: string | null
+          data_pedido_real?: string | null
           desembaraco_forma_id?: string | null
+          desembaraco_fornecedor_id?: string | null
           desembaraco_prev?: string | null
+          desembaraco_real?: string | null
+          desembaraco_regra_id?: string | null
+          desembaraco_saida_dias?: number
+          desembaraco_saida_prev?: string | null
+          desembaraco_saida_real?: string | null
           detalhamento?: string | null
           dias_desembaraco?: number
           dias_preparacao?: number
           embarque_prev?: string | null
+          embarque_real?: string | null
           eta_prev?: string | null
+          eta_real?: string | null
           ett_dias?: number
           fornecedor_id?: string | null
+          frete_fornecedor_id?: string | null
           frete_int_forma_id?: string | null
           frete_int_fornecedor_id?: string | null
           frete_nac_forma_id?: string | null
           frete_nac_fornecedor_id?: string | null
+          frete_regra_id?: string | null
           grupo_desembaraco_id?: string | null
           id?: string
           importacao_id: string
           inicio_vendas_prev?: string | null
+          liberado_prev?: string | null
+          liberado_real?: string | null
           moeda?: string
           numero_pedido?: string | null
+          preparacao_prev?: string | null
+          preparacao_real?: string | null
+          recebido_prev?: string | null
+          recebido_real?: string | null
           saldo_forma_id?: string | null
+          saldo_regra_id?: string | null
           status?: string
           tipo_frete?: string
+          transporte_fornecedor_id?: string | null
           transporte_nacional_dias?: number
+          transporte_regra_id?: string | null
           updated_at?: string
+          valor_desembaraco_brl?: number
           valor_frete_moeda?: number
+          valor_frete_nac_brl?: number
           valor_pedido_moeda?: number
         }
         Update: {
           adiantamento_ativo?: boolean
           adiantamento_forma_id?: string | null
           adiantamento_percentual?: number
+          adiantamento_regra_id?: string | null
           bl_pre_pos?: string
           bl_prev?: string | null
           cif_pagamento_separado?: boolean
           created_at?: string
           data_pedido?: string | null
+          data_pedido_real?: string | null
           desembaraco_forma_id?: string | null
+          desembaraco_fornecedor_id?: string | null
           desembaraco_prev?: string | null
+          desembaraco_real?: string | null
+          desembaraco_regra_id?: string | null
+          desembaraco_saida_dias?: number
+          desembaraco_saida_prev?: string | null
+          desembaraco_saida_real?: string | null
           detalhamento?: string | null
           dias_desembaraco?: number
           dias_preparacao?: number
           embarque_prev?: string | null
+          embarque_real?: string | null
           eta_prev?: string | null
+          eta_real?: string | null
           ett_dias?: number
           fornecedor_id?: string | null
+          frete_fornecedor_id?: string | null
           frete_int_forma_id?: string | null
           frete_int_fornecedor_id?: string | null
           frete_nac_forma_id?: string | null
           frete_nac_fornecedor_id?: string | null
+          frete_regra_id?: string | null
           grupo_desembaraco_id?: string | null
           id?: string
           importacao_id?: string
           inicio_vendas_prev?: string | null
+          liberado_prev?: string | null
+          liberado_real?: string | null
           moeda?: string
           numero_pedido?: string | null
+          preparacao_prev?: string | null
+          preparacao_real?: string | null
+          recebido_prev?: string | null
+          recebido_real?: string | null
           saldo_forma_id?: string | null
+          saldo_regra_id?: string | null
           status?: string
           tipo_frete?: string
+          transporte_fornecedor_id?: string | null
           transporte_nacional_dias?: number
+          transporte_regra_id?: string | null
           updated_at?: string
+          valor_desembaraco_brl?: number
           valor_frete_moeda?: number
+          valor_frete_nac_brl?: number
           valor_pedido_moeda?: number
         }
         Relationships: [

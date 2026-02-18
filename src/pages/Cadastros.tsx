@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,25 +10,15 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-// Generic CRUD component for simple entities
 function CrudTab<T extends Record<string, any>>({
-  title,
-  queryKey,
-  tableName,
-  columns,
-  defaultForm,
-  idField,
-  renderForm,
+  title, queryKey, tableName, columns, defaultForm, idField, renderForm,
 }: {
-  title: string;
-  queryKey: string;
-  tableName: string;
+  title: string; queryKey: string; tableName: string;
   columns: { key: string; label: string }[];
-  defaultForm: T;
-  idField: string;
+  defaultForm: T; idField: string;
   renderForm: (form: T, setForm: (f: T) => void, editing: boolean) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -57,10 +47,20 @@ function CrudTab<T extends Record<string, any>>({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [queryKey] });
-      setOpen(false);
-      setForm(defaultForm);
-      setEditingId(null);
+      setOpen(false); setForm(defaultForm); setEditingId(null);
       toast.success("Salvo!");
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await (supabase.from(tableName as any) as any).delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [queryKey] });
+      toast.success("Excluído!");
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -74,9 +74,7 @@ function CrudTab<T extends Record<string, any>>({
           </DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>{editingId ? "Editar" : "Novo"} {title}</DialogTitle></DialogHeader>
-            <div className="space-y-4">
-              {renderForm(form, setForm, !!editingId)}
-            </div>
+            <div className="space-y-4">{renderForm(form, setForm, !!editingId)}</div>
             <div className="flex justify-end gap-2 mt-4">
               <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
               <Button onClick={() => saveMutation.mutate(form)}>{saveMutation.isPending ? "Salvando..." : "Salvar"}</Button>
@@ -100,13 +98,16 @@ function CrudTab<T extends Record<string, any>>({
                 <TableCell key={c.key}>{typeof item[c.key] === "boolean" ? (item[c.key] ? "Sim" : "Não") : String(item[c.key] ?? "—")}</TableCell>
               ))}
               <TableCell>
-                <Button size="sm" variant="ghost" onClick={() => {
-                  const f = { ...defaultForm };
-                  Object.keys(f).forEach(k => { (f as any)[k] = item[k] ?? (f as any)[k]; });
-                  setForm(f);
-                  setEditingId(item.id);
-                  setOpen(true);
-                }}>Editar</Button>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => {
+                    const f = { ...defaultForm };
+                    Object.keys(f).forEach(k => { (f as any)[k] = item[k] ?? (f as any)[k]; });
+                    setForm(f); setEditingId(item.id); setOpen(true);
+                  }}>Editar</Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => deleteMutation.mutate(item.id)}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
               </TableCell>
             </TableRow>
           ))}
@@ -121,143 +122,108 @@ export default function Cadastros() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Cadastros e Regras</h1>
-        <p className="text-sm text-muted-foreground">Fornecedores, categorias, formas e regras de pagamento</p>
+        <p className="text-sm text-muted-foreground">Fornecedores, categorias, formas, regras e modelos de etapas</p>
       </div>
 
       <Tabs defaultValue="fornecedores">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
           <TabsTrigger value="categorias">Categorias</TabsTrigger>
           <TabsTrigger value="formas">Formas Pgto</TabsTrigger>
           <TabsTrigger value="regras">Regras Pgto</TabsTrigger>
+          <TabsTrigger value="etapas">Modelos Etapas</TabsTrigger>
         </TabsList>
 
         <TabsContent value="fornecedores">
-          <Card className="glass-card">
-            <CardContent className="pt-6">
-              <CrudTab
-                title="Fornecedor"
-                queryKey="fornecedores"
-                tableName="fornecedores"
-                columns={[
-                  { key: "fornecedor_id", label: "ID" },
-                  { key: "nome", label: "Nome" },
-                  { key: "ativo", label: "Ativo" },
-                ]}
-                defaultForm={{ fornecedor_id: "", nome: "", ativo: true }}
-                idField="fornecedor_id"
-                renderForm={(form, setForm, editing) => (
-                  <>
-                    <div className="space-y-2">
-                      <Label>ID (negotiatorId) *</Label>
-                      <Input value={form.fornecedor_id} onChange={(e) => setForm({ ...form, fornecedor_id: e.target.value })} disabled={editing} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Nome *</Label>
-                      <Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} />
-                      <Label>Ativo</Label>
-                    </div>
-                  </>
-                )}
-              />
-            </CardContent>
-          </Card>
+          <Card className="glass-card"><CardContent className="pt-6">
+            <CrudTab
+              title="Fornecedor" queryKey="fornecedores" tableName="fornecedores"
+              columns={[{ key: "fornecedor_id", label: "ID" }, { key: "nome", label: "Nome" }, { key: "ativo", label: "Ativo" }]}
+              defaultForm={{ fornecedor_id: "", nome: "", ativo: true }} idField="fornecedor_id"
+              renderForm={(form, setForm, editing) => (
+                <>
+                  <div className="space-y-2"><Label>ID *</Label><Input value={form.fornecedor_id} onChange={(e) => setForm({ ...form, fornecedor_id: e.target.value })} disabled={editing} /></div>
+                  <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
+                  <div className="flex items-center gap-2"><Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} /><Label>Ativo</Label></div>
+                </>
+              )}
+            />
+          </CardContent></Card>
         </TabsContent>
 
         <TabsContent value="categorias">
-          <Card className="glass-card">
-            <CardContent className="pt-6">
-              <CrudTab
-                title="Categoria"
-                queryKey="categorias"
-                tableName="categorias"
-                columns={[
-                  { key: "categoria_id", label: "ID" },
-                  { key: "nome", label: "Nome" },
-                  { key: "tipo_evento", label: "Tipo" },
-                  { key: "depara_csv", label: "De/Para CSV" },
-                ]}
-                defaultForm={{ categoria_id: "", nome: "", tipo_evento: "PAGAMENTO", depara_csv: "" }}
-                idField="categoria_id"
-                renderForm={(form, setForm, editing) => (
-                  <>
-                    <div className="space-y-2">
-                      <Label>ID Categoria *</Label>
-                      <Input value={form.categoria_id} onChange={(e) => setForm({ ...form, categoria_id: e.target.value })} disabled={editing} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Nome *</Label>
-                      <Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Tipo Evento</Label>
-                      <Select value={form.tipo_evento} onValueChange={(v) => setForm({ ...form, tipo_evento: v })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PAGAMENTO">Pagamento</SelectItem>
-                          <SelectItem value="RECEBIMENTO">Recebimento</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>De/Para CSV</Label>
-                      <Input value={form.depara_csv} onChange={(e) => setForm({ ...form, depara_csv: e.target.value })} />
-                    </div>
-                  </>
-                )}
-              />
-            </CardContent>
-          </Card>
+          <Card className="glass-card"><CardContent className="pt-6">
+            <CrudTab
+              title="Categoria" queryKey="categorias" tableName="categorias"
+              columns={[{ key: "categoria_id", label: "ID" }, { key: "nome", label: "Nome" }, { key: "tipo_evento", label: "Tipo" }, { key: "depara_csv", label: "De/Para CSV" }]}
+              defaultForm={{ categoria_id: "", nome: "", tipo_evento: "PAGAMENTO", depara_csv: "" }} idField="categoria_id"
+              renderForm={(form, setForm, editing) => (
+                <>
+                  <div className="space-y-2"><Label>ID Categoria *</Label><Input value={form.categoria_id} onChange={(e) => setForm({ ...form, categoria_id: e.target.value })} disabled={editing} /></div>
+                  <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
+                  <div className="space-y-2"><Label>Tipo Evento</Label>
+                    <Select value={form.tipo_evento} onValueChange={(v) => setForm({ ...form, tipo_evento: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="PAGAMENTO">Pagamento</SelectItem><SelectItem value="RECEBIMENTO">Recebimento</SelectItem></SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2"><Label>De/Para CSV</Label><Input value={form.depara_csv} onChange={(e) => setForm({ ...form, depara_csv: e.target.value })} /></div>
+                </>
+              )}
+            />
+          </CardContent></Card>
         </TabsContent>
 
         <TabsContent value="formas">
-          <Card className="glass-card">
-            <CardContent className="pt-6">
-              <CrudTab
-                title="Forma de Pagamento"
-                queryKey="formas_pagamento"
-                tableName="formas_pagamento"
-                columns={[
-                  { key: "forma_id", label: "ID" },
-                  { key: "nome", label: "Nome" },
-                  { key: "ativo", label: "Ativo" },
-                ]}
-                defaultForm={{ forma_id: "", nome: "", ativo: true, descricao: "" }}
-                idField="forma_id"
-                renderForm={(form, setForm, editing) => (
-                  <>
-                    <div className="space-y-2">
-                      <Label>ID Forma *</Label>
-                      <Input value={form.forma_id} onChange={(e) => setForm({ ...form, forma_id: e.target.value })} disabled={editing} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Nome *</Label>
-                      <Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Descrição</Label>
-                      <Input value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} />
-                      <Label>Ativo</Label>
-                    </div>
-                  </>
-                )}
-              />
-            </CardContent>
-          </Card>
+          <Card className="glass-card"><CardContent className="pt-6">
+            <CrudTab
+              title="Forma de Pagamento" queryKey="formas_pagamento" tableName="formas_pagamento"
+              columns={[{ key: "forma_id", label: "ID" }, { key: "nome", label: "Nome" }, { key: "ativo", label: "Ativo" }]}
+              defaultForm={{ forma_id: "", nome: "", ativo: true, descricao: "" }} idField="forma_id"
+              renderForm={(form, setForm, editing) => (
+                <>
+                  <div className="space-y-2"><Label>ID Forma *</Label><Input value={form.forma_id} onChange={(e) => setForm({ ...form, forma_id: e.target.value })} disabled={editing} /></div>
+                  <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
+                  <div className="space-y-2"><Label>Descrição</Label><Input value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></div>
+                  <div className="flex items-center gap-2"><Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} /><Label>Ativo</Label></div>
+                </>
+              )}
+            />
+          </CardContent></Card>
         </TabsContent>
 
         <TabsContent value="regras">
-          <Card className="glass-card">
-            <CardContent className="pt-6">
-              <RegrasTab />
-            </CardContent>
-          </Card>
+          <Card className="glass-card"><CardContent className="pt-6"><RegrasTab /></CardContent></Card>
+        </TabsContent>
+
+        <TabsContent value="etapas">
+          <Card className="glass-card"><CardContent className="pt-6">
+            <CrudTab
+              title="Modelo de Etapas" queryKey="etapas_modelo" tableName="etapas_modelo"
+              columns={[
+                { key: "nome", label: "Nome" },
+                { key: "dias_preparacao", label: "Preparação" },
+                { key: "desembaraco_saida_dias", label: "Desemb. Saída" },
+                { key: "ett_dias", label: "ETT" },
+                { key: "dias_desembaraco", label: "Desemb. Chegada" },
+                { key: "transporte_nacional_dias", label: "Transp. Nac." },
+              ]}
+              defaultForm={{ nome: "", dias_preparacao: 30, desembaraco_saida_dias: 5, ett_dias: 30, dias_desembaraco: 15, transporte_nacional_dias: 5 }}
+              idField="nome"
+              renderForm={(form, setForm) => (
+                <>
+                  <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1"><Label className="text-xs">Preparação (dias)</Label><Input type="number" value={form.dias_preparacao} onChange={(e) => setForm({ ...form, dias_preparacao: +e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Desemb. Saída (dias)</Label><Input type="number" value={form.desembaraco_saida_dias} onChange={(e) => setForm({ ...form, desembaraco_saida_dias: +e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">ETT (dias)</Label><Input type="number" value={form.ett_dias} onChange={(e) => setForm({ ...form, ett_dias: +e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Desemb. Chegada (dias)</Label><Input type="number" value={form.dias_desembaraco} onChange={(e) => setForm({ ...form, dias_desembaraco: +e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Transp. Nacional (dias)</Label><Input type="number" value={form.transporte_nacional_dias} onChange={(e) => setForm({ ...form, transporte_nacional_dias: +e.target.value })} /></div>
+                  </div>
+                </>
+              )}
+            />
+          </CardContent></Card>
         </TabsContent>
       </Tabs>
     </div>
@@ -296,13 +262,11 @@ function RegrasTab() {
           forma_id: form.forma_id, momento_base: form.momento_base, observacao: form.observacao || null,
         }).eq("id", editingId);
         if (error) throw error;
-        // Delete old parcelas and reinsert
         await supabase.from("regras_pagamento_parcelas").delete().eq("regra_id", form.regra_id);
       } else {
         const { error } = await supabase.from("regras_pagamento").insert(form);
         if (error) throw error;
       }
-      // Insert parcelas
       if (parcelas.length > 0) {
         const { error } = await supabase.from("regras_pagamento_parcelas").insert(
           parcelas.map(p => ({ regra_id: form.regra_id, ...p }))
@@ -312,10 +276,8 @@ function RegrasTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["regras_pagamento"] });
-      setOpen(false);
-      setForm({ regra_id: "", forma_id: "", momento_base: "PEDIDO", observacao: "" });
-      setParcelas([]);
-      setEditingId(null);
+      setOpen(false); setForm({ regra_id: "", forma_id: "", momento_base: "PEDIDO", observacao: "" });
+      setParcelas([]); setEditingId(null);
       toast.success("Regra salva!");
     },
     onError: (e) => toast.error(e.message),
@@ -331,17 +293,12 @@ function RegrasTab() {
           <DialogContent className="max-w-lg">
             <DialogHeader><DialogTitle>{editingId ? "Editar" : "Nova"} Regra</DialogTitle></DialogHeader>
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>ID Regra *</Label>
-                <Input value={form.regra_id} onChange={(e) => setForm({ ...form, regra_id: e.target.value })} disabled={!!editingId} />
-              </div>
+              <div className="space-y-2"><Label>ID Regra *</Label><Input value={form.regra_id} onChange={(e) => setForm({ ...form, regra_id: e.target.value })} disabled={!!editingId} /></div>
               <div className="space-y-2">
                 <Label>Forma de Pagamento *</Label>
                 <Select value={form.forma_id} onValueChange={(v) => setForm({ ...form, forma_id: v })}>
                   <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                  <SelectContent>
-                    {formas.map(f => <SelectItem key={f.forma_id} value={f.forma_id}>{f.nome}</SelectItem>)}
-                  </SelectContent>
+                  <SelectContent>{formas.map(f => <SelectItem key={f.forma_id} value={f.forma_id}>{f.nome}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
@@ -349,7 +306,7 @@ function RegrasTab() {
                 <Select value={form.momento_base} onValueChange={(v) => setForm({ ...form, momento_base: v })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {["PEDIDO", "EMBARQUE", "ETA", "BL", "DESEMBARACO"].map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                    {["PEDIDO", "EMBARQUE", "ETA", "DESEMBARACO", "LIBERADO", "RECEBIDO"].map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -362,12 +319,8 @@ function RegrasTab() {
                 </div>
                 {parcelas.map((p, i) => (
                   <div key={i} className="grid grid-cols-3 gap-2 mb-2">
-                    <Input type="number" placeholder="%" value={p.percentual} onChange={(e) => {
-                      const np = [...parcelas]; np[i].percentual = +e.target.value; setParcelas(np);
-                    }} />
-                    <Input type="number" placeholder="Dias" value={p.dias_apos} onChange={(e) => {
-                      const np = [...parcelas]; np[i].dias_apos = +e.target.value; setParcelas(np);
-                    }} />
+                    <Input type="number" placeholder="%" value={p.percentual} onChange={(e) => { const np = [...parcelas]; np[i].percentual = +e.target.value; setParcelas(np); }} />
+                    <Input type="number" placeholder="Dias" value={p.dias_apos} onChange={(e) => { const np = [...parcelas]; np[i].dias_apos = +e.target.value; setParcelas(np); }} />
                     <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setParcelas(parcelas.filter((_, j) => j !== i))}>Remover</Button>
                   </div>
                 ))}
@@ -403,9 +356,8 @@ function RegrasTab() {
                 <Button size="sm" variant="ghost" onClick={async () => {
                   setForm({ regra_id: r.regra_id, forma_id: r.forma_id, momento_base: r.momento_base, observacao: r.observacao || "" });
                   const { data: parcs } = await supabase.from("regras_pagamento_parcelas").select("*").eq("regra_id", r.regra_id).order("parcela_n");
-                  setParcelas((parcs || []).map(p => ({ parcela_n: p.parcela_n, percentual: p.percentual || 0, dias_apos: p.dias_apos })));
-                  setEditingId(r.id);
-                  setOpen(true);
+                  setParcelas((parcs || []).map(p => ({ parcela_n: p.parcela_n, percentual: p.percentual ?? 0, dias_apos: p.dias_apos })));
+                  setEditingId(r.id); setOpen(true);
                 }}>Editar</Button>
               </TableCell>
             </TableRow>
