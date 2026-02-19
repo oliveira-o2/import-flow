@@ -62,14 +62,47 @@ const defaultForm = {
   transporte_fornecedor_id: "",
   valor_frete_nac_brl: 0,
   valor_desembaraco_brl: 0,
+  grupo_desembaraco_id: "",
   status: "PEDIDO",
 };
+
+// Inline creation dialog component
+function InlineCreateDialog({
+  title, trigger, children, open, onOpenChange,
+}: {
+  title: string; trigger: React.ReactNode; children: React.ReactNode;
+  open: boolean; onOpenChange: (o: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function Importacoes() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(defaultForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const queryClient = useQueryClient();
+
+  // Inline creation states
+  const [newFornOpen, setNewFornOpen] = useState(false);
+  const [newForn, setNewForn] = useState({ fornecedor_id: "", nome: "", ativo: true });
+  const [newGrupoOpen, setNewGrupoOpen] = useState(false);
+  const [newGrupo, setNewGrupo] = useState({
+    grupo_id: "", descricao: "", base_calculo: "PRODUTO",
+    aliquota_ii: 0, aliquota_ipi: 0, aliquota_pis: 0, aliquota_cofins: 0,
+    aliquota_icms: 0, aliquota_afrmm: 0, valor_siscomex: 0,
+    aliquota_armazenagem: 0, valor_capatazia: 0, valor_despachante: 0, valor_outros: 0,
+  });
+  const [newRegraOpen, setNewRegraOpen] = useState(false);
+  const [newRegra, setNewRegra] = useState({ regra_id: "", forma_id: "", momento_base: "PEDIDO", observacao: "" });
+  const [newParcelas, setNewParcelas] = useState<{ parcela_n: number; percentual: number; dias_apos: number }[]>([]);
 
   const { data: importacoes = [], isLoading } = useQuery({
     queryKey: ["importacoes"],
@@ -107,6 +140,49 @@ export default function Importacoes() {
     },
   });
 
+  const { data: gruposDesembaraco = [] } = useQuery({
+    queryKey: ["grupo_desembaraco"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("grupo_desembaraco").select("*").order("grupo_id");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: formasPgto = [] } = useQuery({
+    queryKey: ["formas_pagamento"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("formas_pagamento").select("*").eq("ativo", true);
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  // Calculate desembaraço value from grupo
+  const calcDesembaracoFromGrupo = (grupoId: string, valorPedido: number, valorFrete: number) => {
+    const grupo = gruposDesembaraco.find((g: any) => g.grupo_id === grupoId);
+    if (!grupo) return 0;
+    const base = grupo.base_calculo === "PRODUTO" ? valorPedido : valorPedido + valorFrete;
+    const total =
+      base * (grupo.aliquota_ii / 100) +
+      base * (grupo.aliquota_ipi / 100) +
+      base * (grupo.aliquota_pis / 100) +
+      base * (grupo.aliquota_cofins / 100) +
+      base * (grupo.aliquota_icms / 100) +
+      base * (grupo.aliquota_afrmm / 100) +
+      base * (grupo.aliquota_armazenagem / 100) +
+      grupo.valor_siscomex +
+      grupo.valor_capatazia +
+      grupo.valor_despachante +
+      grupo.valor_outros;
+    return Math.round(total * 100) / 100;
+  };
+
+  const handleGrupoChange = (grupoId: string) => {
+    const valorDesembaraco = calcDesembaracoFromGrupo(grupoId, form.valor_pedido_moeda, form.valor_frete_moeda);
+    setForm({ ...form, grupo_desembaraco_id: grupoId, valor_desembaraco_brl: valorDesembaraco });
+  };
+
   const saveMutation = useMutation({
     mutationFn: async (formData: typeof form) => {
       const datas = calcularDatas({
@@ -130,6 +206,7 @@ export default function Importacoes() {
         desembaraco_fornecedor_id: formData.desembaraco_fornecedor_id || null,
         transporte_regra_id: formData.transporte_regra_id || null,
         transporte_fornecedor_id: formData.transporte_fornecedor_id || null,
+        grupo_desembaraco_id: formData.grupo_desembaraco_id || null,
         ...datas,
       };
 
@@ -153,7 +230,6 @@ export default function Importacoes() {
 
   const deleteMutation = useMutation({
     mutationFn: async (imp: any) => {
-      // Delete dependent records first
       await supabase.from("eventos_financeiros").delete().eq("importacao_id", imp.importacao_id);
       await supabase.from("recebiveis").delete().eq("importacao_id", imp.importacao_id);
       await supabase.from("vendas_previsao").delete().eq("importacao_id", imp.importacao_id);
@@ -165,6 +241,63 @@ export default function Importacoes() {
       toast.success("Importação e registros relacionados excluídos!");
     },
     onError: (e) => toast.error("Erro ao excluir: " + e.message),
+  });
+
+  // Inline creation mutations
+  const saveFornMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("fornecedores").insert(newForn);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["fornecedores"] });
+      setNewFornOpen(false);
+      setForm({ ...form, fornecedor_id: newForn.fornecedor_id });
+      setNewForn({ fornecedor_id: "", nome: "", ativo: true });
+      toast.success("Fornecedor criado!");
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const saveGrupoMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("grupo_desembaraco").insert(newGrupo);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["grupo_desembaraco"] });
+      setNewGrupoOpen(false);
+      setForm({ ...form, grupo_desembaraco_id: newGrupo.grupo_id });
+      setNewGrupo({
+        grupo_id: "", descricao: "", base_calculo: "PRODUTO",
+        aliquota_ii: 0, aliquota_ipi: 0, aliquota_pis: 0, aliquota_cofins: 0,
+        aliquota_icms: 0, aliquota_afrmm: 0, valor_siscomex: 0,
+        aliquota_armazenagem: 0, valor_capatazia: 0, valor_despachante: 0, valor_outros: 0,
+      });
+      toast.success("Grupo criado!");
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const saveRegraMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("regras_pagamento").insert(newRegra);
+      if (error) throw error;
+      if (newParcelas.length > 0) {
+        const { error: pe } = await supabase.from("regras_pagamento_parcelas").insert(
+          newParcelas.map(p => ({ regra_id: newRegra.regra_id, ...p }))
+        );
+        if (pe) throw pe;
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["regras_pagamento"] });
+      setNewRegraOpen(false);
+      setNewRegra({ regra_id: "", forma_id: "", momento_base: "PEDIDO", observacao: "" });
+      setNewParcelas([]);
+      toast.success("Regra criada!");
+    },
+    onError: (e: any) => toast.error(e.message),
   });
 
   const handleEdit = (imp: any) => {
@@ -196,6 +329,7 @@ export default function Importacoes() {
       transporte_fornecedor_id: imp.transporte_fornecedor_id || "",
       valor_frete_nac_brl: imp.valor_frete_nac_brl ?? 0,
       valor_desembaraco_brl: imp.valor_desembaraco_brl ?? 0,
+      grupo_desembaraco_id: imp.grupo_desembaraco_id || "",
       status: imp.status,
     });
     setEditingId(imp.id);
@@ -227,7 +361,12 @@ export default function Importacoes() {
 
   const RegraSelect = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) => (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <div className="flex items-center justify-between">
+        <Label className="text-xs">{label}</Label>
+        <Button type="button" variant="ghost" size="sm" className="h-5 px-1 text-[10px]" onClick={() => setNewRegraOpen(true)}>
+          <Plus className="w-3 h-3" />
+        </Button>
+      </div>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Regra" /></SelectTrigger>
         <SelectContent>
@@ -242,7 +381,12 @@ export default function Importacoes() {
 
   const FornecedorSelect = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) => (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <div className="flex items-center justify-between">
+        <Label className="text-xs">{label}</Label>
+        <Button type="button" variant="ghost" size="sm" className="h-5 px-1 text-[10px]" onClick={() => setNewFornOpen(true)}>
+          <Plus className="w-3 h-3" />
+        </Button>
+      </div>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Fornecedor" /></SelectTrigger>
         <SelectContent>
@@ -270,9 +414,10 @@ export default function Importacoes() {
               <DialogTitle>{editingId ? "Editar" : "Nova"} Importação</DialogTitle>
             </DialogHeader>
             <Tabs defaultValue="geral" className="mt-2">
-              <TabsList className="grid w-full grid-cols-4">
+              <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="geral">Geral</TabsTrigger>
                 <TabsTrigger value="prazos">Prazos & Etapas</TabsTrigger>
+                <TabsTrigger value="desembaraco">Desembaraço</TabsTrigger>
                 <TabsTrigger value="pagamentos">Pagamentos</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
               </TabsList>
@@ -292,7 +437,12 @@ export default function Importacoes() {
                     <Input type="date" value={form.data_pedido} onChange={(e) => setForm({ ...form, data_pedido: e.target.value })} />
                   </div>
                   <div className="space-y-2">
-                    <Label>Fornecedor</Label>
+                    <div className="flex items-center justify-between">
+                      <Label>Fornecedor</Label>
+                      <Button type="button" variant="ghost" size="sm" className="h-5 px-1 text-[10px]" onClick={() => setNewFornOpen(true)}>
+                        <Plus className="w-3 h-3 mr-0.5" /> Novo
+                      </Button>
+                    </div>
                     <Select value={form.fornecedor_id} onValueChange={(v) => setForm({ ...form, fornecedor_id: v })}>
                       <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
                       <SelectContent>
@@ -314,7 +464,14 @@ export default function Importacoes() {
                   </div>
                   <div className="space-y-2">
                     <Label>Valor do Pedido ({form.moeda})</Label>
-                    <Input type="number" value={form.valor_pedido_moeda} onChange={(e) => setForm({ ...form, valor_pedido_moeda: +e.target.value })} />
+                    <Input type="number" value={form.valor_pedido_moeda} onChange={(e) => {
+                      const val = +e.target.value;
+                      const newForm = { ...form, valor_pedido_moeda: val };
+                      if (form.grupo_desembaraco_id) {
+                        newForm.valor_desembaraco_brl = calcDesembaracoFromGrupo(form.grupo_desembaraco_id, val, form.valor_frete_moeda);
+                      }
+                      setForm(newForm);
+                    }} />
                   </div>
                   <div className="space-y-2">
                     <Label>Tipo de Frete</Label>
@@ -328,7 +485,14 @@ export default function Importacoes() {
                   </div>
                   <div className="space-y-2">
                     <Label>Valor do Frete Int. ({form.moeda})</Label>
-                    <Input type="number" value={form.valor_frete_moeda} onChange={(e) => setForm({ ...form, valor_frete_moeda: +e.target.value })} />
+                    <Input type="number" value={form.valor_frete_moeda} onChange={(e) => {
+                      const val = +e.target.value;
+                      const newForm = { ...form, valor_frete_moeda: val };
+                      if (form.grupo_desembaraco_id) {
+                        newForm.valor_desembaraco_brl = calcDesembaracoFromGrupo(form.grupo_desembaraco_id, form.valor_pedido_moeda, val);
+                      }
+                      setForm(newForm);
+                    }} />
                   </div>
                   {form.tipo_frete === "CIF" && (
                     <div className="col-span-2 flex items-center gap-2">
@@ -381,6 +545,66 @@ export default function Importacoes() {
                 </div>
               </TabsContent>
 
+              {/* New Desembaraço tab */}
+              <TabsContent value="desembaraco" className="space-y-4 mt-4">
+                <div className="border rounded-lg p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-semibold">Grupo de Desembaraço</Label>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setNewGrupoOpen(true)}>
+                      <Plus className="w-3 h-3 mr-1" /> Novo Grupo
+                    </Button>
+                  </div>
+                  <Select value={form.grupo_desembaraco_id} onValueChange={handleGrupoChange}>
+                    <SelectTrigger><SelectValue placeholder="Selecione o grupo de desembaraço" /></SelectTrigger>
+                    <SelectContent>
+                      {gruposDesembaraco.map((g: any) => (
+                        <SelectItem key={g.grupo_id} value={g.grupo_id}>{g.grupo_id} - {g.descricao}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {form.grupo_desembaraco_id && (() => {
+                    const grupo = gruposDesembaraco.find((g: any) => g.grupo_id === form.grupo_desembaraco_id);
+                    if (!grupo) return null;
+                    const base = grupo.base_calculo === "PRODUTO" ? form.valor_pedido_moeda : form.valor_pedido_moeda + form.valor_frete_moeda;
+                    return (
+                      <div className="bg-muted/50 rounded-lg p-4 space-y-3">
+                        <h4 className="font-semibold text-sm">Detalhamento do Cálculo (base: {fmtNumber(base)} {form.moeda})</h4>
+                        <div className="grid grid-cols-4 gap-3 text-sm">
+                          {[
+                            { label: "II", value: base * grupo.aliquota_ii / 100, pct: grupo.aliquota_ii },
+                            { label: "IPI", value: base * grupo.aliquota_ipi / 100, pct: grupo.aliquota_ipi },
+                            { label: "PIS", value: base * grupo.aliquota_pis / 100, pct: grupo.aliquota_pis },
+                            { label: "COFINS", value: base * grupo.aliquota_cofins / 100, pct: grupo.aliquota_cofins },
+                            { label: "ICMS", value: base * grupo.aliquota_icms / 100, pct: grupo.aliquota_icms },
+                            { label: "AFRMM", value: base * grupo.aliquota_afrmm / 100, pct: grupo.aliquota_afrmm },
+                            { label: "Armazenagem", value: base * grupo.aliquota_armazenagem / 100, pct: grupo.aliquota_armazenagem },
+                            { label: "SISCOMEX", value: grupo.valor_siscomex, pct: null },
+                            { label: "Capatazia", value: grupo.valor_capatazia, pct: null },
+                            { label: "Despachante", value: grupo.valor_despachante, pct: null },
+                            { label: "Outros", value: grupo.valor_outros, pct: null },
+                          ].map(item => (
+                            <div key={item.label} className="flex justify-between border-b border-border/50 pb-1">
+                              <span className="text-muted-foreground text-xs">{item.label} {item.pct != null ? `(${fmtPercent(item.pct)})` : ""}</span>
+                              <span className="font-mono text-xs">{fmtNumber(item.value)}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="border-t pt-2 flex justify-between font-semibold">
+                          <span>Total Desembaraço</span>
+                          <span className="font-mono">{fmtNumber(form.valor_desembaraco_brl)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">Valor Desemb. Manual (BRL) - sobrescreve o cálculo</Label>
+                    <Input type="number" value={form.valor_desembaraco_brl} onChange={(e) => setForm({ ...form, valor_desembaraco_brl: +e.target.value })} />
+                  </div>
+                </div>
+              </TabsContent>
+
               <TabsContent value="pagamentos" className="space-y-4 mt-4">
                 {/* Adiantamento */}
                 <div className="border rounded-lg p-4 space-y-3">
@@ -417,13 +641,9 @@ export default function Importacoes() {
                 {/* Desembaraço */}
                 <div className="border rounded-lg p-4 space-y-3">
                   <Label className="font-semibold">Desembaraço</Label>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3">
                     <FornecedorSelect label="Fornecedor" value={form.desembaraco_fornecedor_id} onChange={(v) => setForm({ ...form, desembaraco_fornecedor_id: v })} />
                     <RegraSelect label="Regra" value={form.desembaraco_regra_id} onChange={(v) => setForm({ ...form, desembaraco_regra_id: v })} />
-                    <div className="space-y-1">
-                      <Label className="text-xs">Valor Desemb. (BRL)</Label>
-                      <Input type="number" className="h-8 text-xs" value={form.valor_desembaraco_brl} onChange={(e) => setForm({ ...form, valor_desembaraco_brl: +e.target.value })} />
-                    </div>
                   </div>
                 </div>
 
@@ -471,6 +691,107 @@ export default function Importacoes() {
           </DialogContent>
         </Dialog>
       </div>
+
+      {/* Inline: New Fornecedor */}
+      <InlineCreateDialog title="Novo Fornecedor" trigger={<span />} open={newFornOpen} onOpenChange={setNewFornOpen}>
+        <div className="space-y-4">
+          <div className="space-y-2"><Label>ID *</Label><Input value={newForn.fornecedor_id} onChange={(e) => setNewForn({ ...newForn, fornecedor_id: e.target.value })} /></div>
+          <div className="space-y-2"><Label>Nome *</Label><Input value={newForn.nome} onChange={(e) => setNewForn({ ...newForn, nome: e.target.value })} /></div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setNewFornOpen(false)}>Cancelar</Button>
+            <Button onClick={() => saveFornMutation.mutate()} disabled={!newForn.fornecedor_id || !newForn.nome}>Salvar</Button>
+          </div>
+        </div>
+      </InlineCreateDialog>
+
+      {/* Inline: New Grupo Desembaraço */}
+      <InlineCreateDialog title="Novo Grupo de Desembaraço" trigger={<span />} open={newGrupoOpen} onOpenChange={setNewGrupoOpen}>
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>ID Grupo *</Label><Input value={newGrupo.grupo_id} onChange={(e) => setNewGrupo({ ...newGrupo, grupo_id: e.target.value })} /></div>
+            <div className="space-y-2"><Label>Descrição *</Label><Input value={newGrupo.descricao} onChange={(e) => setNewGrupo({ ...newGrupo, descricao: e.target.value })} /></div>
+          </div>
+          <div className="space-y-2">
+            <Label>Base de Cálculo</Label>
+            <Select value={newGrupo.base_calculo} onValueChange={(v) => setNewGrupo({ ...newGrupo, base_calculo: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="PRODUTO">Produto</SelectItem>
+                <SelectItem value="PRODUTO_FRETE">Produto + Frete</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <h4 className="text-sm font-semibold">Alíquotas (%)</h4>
+          <div className="grid grid-cols-4 gap-2">
+            {(["ii", "ipi", "pis", "cofins", "icms", "afrmm", "armazenagem"] as const).map(key => (
+              <div key={key} className="space-y-1">
+                <Label className="text-xs uppercase">{key}</Label>
+                <Input type="number" step="0.01" value={(newGrupo as any)[`aliquota_${key}`]} onChange={(e) => setNewGrupo({ ...newGrupo, [`aliquota_${key}`]: +e.target.value })} />
+              </div>
+            ))}
+          </div>
+          <h4 className="text-sm font-semibold">Valores Fixos (BRL)</h4>
+          <div className="grid grid-cols-4 gap-2">
+            {[
+              { key: "valor_siscomex", label: "SISCOMEX" },
+              { key: "valor_capatazia", label: "Capatazia" },
+              { key: "valor_despachante", label: "Despachante" },
+              { key: "valor_outros", label: "Outros" },
+            ].map(item => (
+              <div key={item.key} className="space-y-1">
+                <Label className="text-xs">{item.label}</Label>
+                <Input type="number" step="0.01" value={(newGrupo as any)[item.key]} onChange={(e) => setNewGrupo({ ...newGrupo, [item.key]: +e.target.value })} />
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setNewGrupoOpen(false)}>Cancelar</Button>
+            <Button onClick={() => saveGrupoMutation.mutate()} disabled={!newGrupo.grupo_id || !newGrupo.descricao}>Salvar</Button>
+          </div>
+        </div>
+      </InlineCreateDialog>
+
+      {/* Inline: New Regra Pagamento */}
+      <InlineCreateDialog title="Nova Regra de Pagamento" trigger={<span />} open={newRegraOpen} onOpenChange={setNewRegraOpen}>
+        <div className="space-y-4">
+          <div className="space-y-2"><Label>ID Regra *</Label><Input value={newRegra.regra_id} onChange={(e) => setNewRegra({ ...newRegra, regra_id: e.target.value })} /></div>
+          <div className="space-y-2">
+            <Label>Forma de Pagamento *</Label>
+            <Select value={newRegra.forma_id} onValueChange={(v) => setNewRegra({ ...newRegra, forma_id: v })}>
+              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+              <SelectContent>{formasPgto.map(f => <SelectItem key={f.forma_id} value={f.forma_id}>{f.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Momento Base</Label>
+            <Select value={newRegra.momento_base} onValueChange={(v) => setNewRegra({ ...newRegra, momento_base: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {["PEDIDO", "EMBARQUE", "ETA", "DESEMBARACO", "LIBERADO", "RECEBIDO"].map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="border-t pt-3">
+            <div className="flex justify-between items-center mb-2">
+              <Label>Parcelas</Label>
+              <Button size="sm" variant="outline" onClick={() => setNewParcelas([...newParcelas, { parcela_n: newParcelas.length + 1, percentual: 100, dias_apos: 0 }])}>
+                <Plus className="w-3 h-3 mr-1" /> Parcela
+              </Button>
+            </div>
+            {newParcelas.map((p, i) => (
+              <div key={i} className="grid grid-cols-3 gap-2 mb-2">
+                <Input type="number" placeholder="%" value={p.percentual} onChange={(e) => { const np = [...newParcelas]; np[i].percentual = +e.target.value; setNewParcelas(np); }} />
+                <Input type="number" placeholder="Dias" value={p.dias_apos} onChange={(e) => { const np = [...newParcelas]; np[i].dias_apos = +e.target.value; setNewParcelas(np); }} />
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setNewParcelas(newParcelas.filter((_, j) => j !== i))}>Remover</Button>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setNewRegraOpen(false)}>Cancelar</Button>
+            <Button onClick={() => saveRegraMutation.mutate()} disabled={!newRegra.regra_id || !newRegra.forma_id}>Salvar</Button>
+          </div>
+        </div>
+      </InlineCreateDialog>
 
       {/* Summary cards */}
       <div className="grid grid-cols-4 gap-4">
@@ -562,28 +883,6 @@ export default function Importacoes() {
               ))}
             </TableBody>
           </Table>
-        </Card>
-      )}
-
-      {/* Dashboard Timeline - All imports */}
-      {importacoes.length > 0 && (
-        <Card className="glass-card">
-          <CardContent className="p-4">
-            <h3 className="font-semibold mb-4">Cadeia Logística</h3>
-            <div className="space-y-4">
-              {importacoes.slice(0, 10).map((imp: any) => (
-                <div key={imp.id} className="border rounded-lg p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-mono text-sm font-medium">{imp.importacao_id}</span>
-                    <Badge className={`${statusColors[imp.status] || "bg-muted text-muted-foreground"} text-xs`}>
-                      {imp.status}
-                    </Badge>
-                  </div>
-                  <ImportacaoTimeline importacao={imp} />
-                </div>
-              ))}
-            </div>
-          </CardContent>
         </Card>
       )}
     </div>
