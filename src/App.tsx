@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import Importacoes from "./pages/Importacoes";
+import Dashboard from "./pages/Dashboard";
 import Desembaraco from "./pages/Desembaraco";
 import Cambio from "./pages/Cambio";
 import Cadastros from "./pages/Cadastros";
@@ -24,6 +25,7 @@ const App = () => (
         <AppLayout>
           <Routes>
             <Route path="/" element={<Importacoes />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/desembaraco" element={<Desembaraco />} />
             <Route path="/cambio" element={<Cambio />} />
             <Route path="/cadastros" element={<Cadastros />} />

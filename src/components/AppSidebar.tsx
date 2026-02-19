@@ -1,5 +1,6 @@
 import {
   Package,
+  LayoutDashboard,
   Landmark,
   ArrowLeftRight,
   Settings,
@@ -22,6 +23,7 @@ import {
 
 const menuItems = [
   { title: "Importações", url: "/", icon: Package },
+  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
   { title: "Desembaraço", url: "/desembaraco", icon: Landmark },
   { title: "Câmbio (PTAX)", url: "/cambio", icon: ArrowLeftRight },
   { title: "Cadastros e Regras", url: "/cadastros", icon: Settings },
