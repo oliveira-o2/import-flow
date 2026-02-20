@@ -508,6 +508,7 @@ export type Database = {
           created_at: string | null
           descricao: string
           id: string
+          moeda: string
           ncm: string | null
           preco_compra_padrao: number | null
         }
@@ -516,6 +517,7 @@ export type Database = {
           created_at?: string | null
           descricao: string
           id?: string
+          moeda?: string
           ncm?: string | null
           preco_compra_padrao?: number | null
         }
@@ -524,6 +526,7 @@ export type Database = {
           created_at?: string | null
           descricao?: string
           id?: string
+          moeda?: string
           ncm?: string | null
           preco_compra_padrao?: number | null
         }

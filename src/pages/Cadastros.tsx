@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -10,9 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Plus, Trash2, Upload, Download, AlertCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { fmtMoney } from "@/lib/formatters";
+import * as XLSX from "xlsx";
 
 function CrudTab<T extends Record<string, any>>({
   title, queryKey, tableName, columns, defaultForm, idField, renderForm,
@@ -159,27 +161,7 @@ export default function Cadastros() {
 
         <TabsContent value="produtos">
           <Card className="glass-card"><CardContent className="pt-6">
-            <CrudTab
-              title="Produto" queryKey="produtos" tableName="produtos"
-              columns={[
-                { key: "codigo_item", label: "Código" },
-                { key: "descricao", label: "Descrição" },
-                { key: "ncm", label: "NCM" },
-                { key: "preco_compra_padrao", label: "Preço Compra", money: true },
-              ]}
-              defaultForm={{ codigo_item: "", descricao: "", ncm: "", preco_compra_padrao: 0 }}
-              idField="codigo_item"
-              renderForm={(form, setForm, editing) => (
-                <>
-                  <div className="space-y-2"><Label>Código Item *</Label><Input value={form.codigo_item} onChange={(e) => setForm({ ...form, codigo_item: e.target.value })} disabled={editing} /></div>
-                  <div className="space-y-2"><Label>Descrição *</Label><Input value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2"><Label>NCM</Label><Input value={form.ncm || ""} onChange={(e) => setForm({ ...form, ncm: e.target.value })} placeholder="0000.00.00" /></div>
-                    <div className="space-y-2"><Label>Preço Compra Padrão (BRL)</Label><Input type="number" step="0.01" value={form.preco_compra_padrao} onChange={(e) => setForm({ ...form, preco_compra_padrao: +e.target.value })} /></div>
-                  </div>
-                </>
-              )}
-            />
+            <ProdutosTab />
           </CardContent></Card>
         </TabsContent>
 
@@ -258,6 +240,219 @@ export default function Cadastros() {
           </CardContent></Card>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+// ---------- ProdutosTab ----------
+type ProdutoRow = { codigo_item: string; descricao: string; ncm: string; preco_compra_padrao: number; moeda: string };
+const defaultProduto: ProdutoRow = { codigo_item: "", descricao: "", ncm: "", preco_compra_padrao: 0, moeda: "USD" };
+
+function ProdutosTab() {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<ProdutoRow>(defaultProduto);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importRows, setImportRows] = useState<ProdutoRow[]>([]);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+
+  const { data: produtos = [] } = useQuery({
+    queryKey: ["produtos"],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("produtos" as any) as any).select("*").order("codigo_item");
+      if (error) throw error;
+      return data as any[];
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (f: ProdutoRow) => {
+      if (editingId) {
+        const { error } = await (supabase.from("produtos" as any) as any).update(f).eq("id", editingId);
+        if (error) throw error;
+      } else {
+        const { error } = await (supabase.from("produtos" as any) as any).insert(f);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["produtos"] }); setOpen(false); setForm(defaultProduto); setEditingId(null); toast.success("Salvo!"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await (supabase.from("produtos" as any) as any).delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["produtos"] }); toast.success("Excluído!"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: async (rows: ProdutoRow[]) => {
+      const { error } = await (supabase.from("produtos" as any) as any).upsert(rows, { onConflict: "codigo_item" });
+      if (error) throw error;
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["produtos"] }); setImportOpen(false); setImportRows([]); toast.success(`${importRows.length} produtos importados!`); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const handleFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target?.result, { type: "array" });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const raw: any[] = XLSX.utils.sheet_to_json(ws, { defval: "" });
+        const errors: string[] = [];
+        const rows: ProdutoRow[] = raw.map((r, i) => {
+          const codigo = String(r["codigo_item"] || r["Código"] || r["CODIGO"] || r["codigo"] || "").trim();
+          const descricao = String(r["descricao"] || r["Descrição"] || r["DESCRICAO"] || "").trim();
+          if (!codigo) errors.push(`Linha ${i + 2}: codigo_item vazio`);
+          if (!descricao) errors.push(`Linha ${i + 2}: descricao vazia`);
+          return {
+            codigo_item: codigo,
+            descricao,
+            ncm: String(r["ncm"] || r["NCM"] || "").trim(),
+            preco_compra_padrao: parseFloat(String(r["preco_compra_padrao"] || r["Preço"] || r["preco"] || 0).replace(",", ".")) || 0,
+            moeda: String(r["moeda"] || r["Moeda"] || "USD").trim().toUpperCase(),
+          };
+        });
+        setImportErrors(errors);
+        setImportRows(rows);
+        setImportOpen(true);
+      } catch (e: any) {
+        toast.error("Erro ao ler arquivo: " + e.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const downloadTemplate = () => {
+    const ws = XLSX.utils.json_to_sheet([
+      { codigo_item: "ITEM-001", descricao: "Produto Exemplo", ncm: "0000.00.00", preco_compra_padrao: 10.50, moeda: "USD" },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Produtos");
+    XLSX.writeFile(wb, "modelo_produtos.xlsx");
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Actions bar */}
+      <div className="flex justify-between items-center">
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={downloadTemplate}>
+            <Download className="w-4 h-4 mr-1" /> Baixar Modelo
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+            <Upload className="w-4 h-4 mr-1" /> Importar Planilha
+          </Button>
+          <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) { handleFile(f); e.target.value = ""; } }} />
+        </div>
+        <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setForm(defaultProduto); setEditingId(null); } }}>
+          <DialogTrigger asChild>
+            <Button size="sm"><Plus className="w-4 h-4 mr-1" /> Novo</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{editingId ? "Editar" : "Novo"} Produto</DialogTitle></DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2"><Label>Código Item *</Label><Input value={form.codigo_item} onChange={(e) => setForm({ ...form, codigo_item: e.target.value })} disabled={!!editingId} /></div>
+              <div className="space-y-2"><Label>Descrição *</Label><Input value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2"><Label>NCM</Label><Input value={form.ncm || ""} onChange={(e) => setForm({ ...form, ncm: e.target.value })} placeholder="0000.00.00" /></div>
+                <div className="space-y-2">
+                  <Label>Moeda</Label>
+                  <Select value={form.moeda} onValueChange={(v) => setForm({ ...form, moeda: v })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="USD">USD</SelectItem>
+                      <SelectItem value="EUR">EUR</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Preço Compra Padrão ({form.moeda})</Label>
+                <Input type="number" step="0.0001" value={form.preco_compra_padrao} onChange={(e) => setForm({ ...form, preco_compra_padrao: +e.target.value })} />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+              <Button onClick={() => saveMutation.mutate(form)} disabled={!form.codigo_item || !form.descricao}>{saveMutation.isPending ? "Salvando..." : "Salvar"}</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Import preview dialog */}
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Prévia da Importação — {importRows.length} item(s)</DialogTitle></DialogHeader>
+          {importErrors.length > 0 && (
+            <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-3 space-y-1">
+              <p className="text-sm font-semibold text-destructive flex items-center gap-1"><AlertCircle className="w-4 h-4" /> Erros encontrados (itens com erro serão ignorados):</p>
+              {importErrors.map((e, i) => <p key={i} className="text-xs text-destructive">{e}</p>)}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Os itens existentes (mesmo código) serão atualizados automaticamente (upsert).</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Código</TableHead><TableHead>Descrição</TableHead><TableHead>NCM</TableHead><TableHead>Moeda</TableHead><TableHead className="text-right">Preço</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {importRows.filter(r => r.codigo_item && r.descricao).slice(0, 50).map((r, i) => (
+                <TableRow key={i}>
+                  <TableCell className="font-mono text-xs">{r.codigo_item}</TableCell>
+                  <TableCell className="text-xs">{r.descricao}</TableCell>
+                  <TableCell className="text-xs">{r.ncm || "—"}</TableCell>
+                  <TableCell><Badge variant="outline" className="text-xs">{r.moeda}</Badge></TableCell>
+                  <TableCell className="text-right text-xs font-mono">{r.preco_compra_padrao.toFixed(4)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          {importRows.length > 50 && <p className="text-xs text-muted-foreground text-center">... e mais {importRows.length - 50} itens</p>}
+          <div className="flex justify-end gap-2 mt-2">
+            <Button variant="outline" onClick={() => { setImportOpen(false); setImportRows([]); }}>Cancelar</Button>
+            <Button onClick={() => bulkMutation.mutate(importRows.filter(r => r.codigo_item && r.descricao))} disabled={bulkMutation.isPending || importRows.filter(r => r.codigo_item && r.descricao).length === 0}>
+              <CheckCircle2 className="w-4 h-4 mr-1" />{bulkMutation.isPending ? "Importando..." : `Importar ${importRows.filter(r => r.codigo_item && r.descricao).length} itens`}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Table */}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Código</TableHead><TableHead>Descrição</TableHead><TableHead>NCM</TableHead><TableHead>Moeda</TableHead><TableHead className="text-right">Preço Compra</TableHead><TableHead></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {produtos.length === 0 ? (
+            <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">Nenhum produto cadastrado</TableCell></TableRow>
+          ) : produtos.map((p: any) => (
+            <TableRow key={p.id}>
+              <TableCell className="font-mono text-sm">{p.codigo_item}</TableCell>
+              <TableCell>{p.descricao}</TableCell>
+              <TableCell className="text-sm text-muted-foreground">{p.ncm || "—"}</TableCell>
+              <TableCell><Badge variant="outline" className="text-xs">{p.moeda || "USD"}</Badge></TableCell>
+              <TableCell className="text-right font-mono text-sm">{p.preco_compra_padrao?.toFixed(4)} {p.moeda || "USD"}</TableCell>
+              <TableCell>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => { setForm({ codigo_item: p.codigo_item, descricao: p.descricao, ncm: p.ncm || "", preco_compra_padrao: p.preco_compra_padrao, moeda: p.moeda || "USD" }); setEditingId(p.id); setOpen(true); }}>Editar</Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => deleteMutation.mutate(p.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
