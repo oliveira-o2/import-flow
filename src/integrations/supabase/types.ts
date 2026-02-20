@@ -266,6 +266,54 @@ export type Database = {
         }
         Relationships: []
       }
+      importacao_itens: {
+        Row: {
+          created_at: string | null
+          id: string
+          importacao_id: string | null
+          margem_estimada_percentual: number | null
+          preco_unitario_moeda: number
+          preco_venda_estimado_brl: number | null
+          produto_id: string | null
+          quantidade: number
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          importacao_id?: string | null
+          margem_estimada_percentual?: number | null
+          preco_unitario_moeda: number
+          preco_venda_estimado_brl?: number | null
+          produto_id?: string | null
+          quantidade: number
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          importacao_id?: string | null
+          margem_estimada_percentual?: number | null
+          preco_unitario_moeda?: number
+          preco_venda_estimado_brl?: number | null
+          produto_id?: string | null
+          quantidade?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "importacao_itens_importacao_id_fkey"
+            columns: ["importacao_id"]
+            isOneToOne: false
+            referencedRelation: "importacoes"
+            referencedColumns: ["importacao_id"]
+          },
+          {
+            foreignKeyName: "importacao_itens_produto_id_fkey"
+            columns: ["produto_id"]
+            isOneToOne: false
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       importacoes: {
         Row: {
           adiantamento_ativo: boolean
@@ -453,6 +501,33 @@ export type Database = {
             referencedColumns: ["fornecedor_id"]
           },
         ]
+      }
+      produtos: {
+        Row: {
+          codigo_item: string
+          created_at: string | null
+          descricao: string
+          id: string
+          ncm: string | null
+          preco_compra_padrao: number | null
+        }
+        Insert: {
+          codigo_item: string
+          created_at?: string | null
+          descricao: string
+          id?: string
+          ncm?: string | null
+          preco_compra_padrao?: number | null
+        }
+        Update: {
+          codigo_item?: string
+          created_at?: string | null
+          descricao?: string
+          id?: string
+          ncm?: string | null
+          preco_compra_padrao?: number | null
+        }
+        Relationships: []
       }
       recebiveis: {
         Row: {

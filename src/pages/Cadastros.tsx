@@ -12,12 +12,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { fmtMoney } from "@/lib/formatters";
 
 function CrudTab<T extends Record<string, any>>({
   title, queryKey, tableName, columns, defaultForm, idField, renderForm,
 }: {
   title: string; queryKey: string; tableName: string;
-  columns: { key: string; label: string }[];
+  columns: { key: string; label: string; money?: boolean }[];
   defaultForm: T; idField: string;
   renderForm: (form: T, setForm: (f: T) => void, editing: boolean) => React.ReactNode;
 }) {
@@ -95,7 +96,11 @@ function CrudTab<T extends Record<string, any>>({
           ) : items.map((item) => (
             <TableRow key={item.id}>
               {columns.map(c => (
-                <TableCell key={c.key}>{typeof item[c.key] === "boolean" ? (item[c.key] ? "Sim" : "Não") : String(item[c.key] ?? "—")}</TableCell>
+                <TableCell key={c.key}>
+                  {typeof item[c.key] === "boolean"
+                    ? (item[c.key] ? "Sim" : "Não")
+                    : (c.money ? fmtMoney(item[c.key]) : String(item[c.key] ?? "—"))}
+                </TableCell>
               ))}
               <TableCell>
                 <div className="flex items-center gap-1">
@@ -126,8 +131,9 @@ export default function Cadastros() {
       </div>
 
       <Tabs defaultValue="fornecedores">
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-6">
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
+          <TabsTrigger value="produtos">Produtos</TabsTrigger>
           <TabsTrigger value="categorias">Categorias</TabsTrigger>
           <TabsTrigger value="formas">Formas Pgto</TabsTrigger>
           <TabsTrigger value="regras">Regras Pgto</TabsTrigger>
@@ -145,6 +151,32 @@ export default function Cadastros() {
                   <div className="space-y-2"><Label>ID *</Label><Input value={form.fornecedor_id} onChange={(e) => setForm({ ...form, fornecedor_id: e.target.value })} disabled={editing} /></div>
                   <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
                   <div className="flex items-center gap-2"><Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} /><Label>Ativo</Label></div>
+                </>
+              )}
+            />
+          </CardContent></Card>
+        </TabsContent>
+
+        <TabsContent value="produtos">
+          <Card className="glass-card"><CardContent className="pt-6">
+            <CrudTab
+              title="Produto" queryKey="produtos" tableName="produtos"
+              columns={[
+                { key: "codigo_item", label: "Código" },
+                { key: "descricao", label: "Descrição" },
+                { key: "ncm", label: "NCM" },
+                { key: "preco_compra_padrao", label: "Preço Compra", money: true },
+              ]}
+              defaultForm={{ codigo_item: "", descricao: "", ncm: "", preco_compra_padrao: 0 }}
+              idField="codigo_item"
+              renderForm={(form, setForm, editing) => (
+                <>
+                  <div className="space-y-2"><Label>Código Item *</Label><Input value={form.codigo_item} onChange={(e) => setForm({ ...form, codigo_item: e.target.value })} disabled={editing} /></div>
+                  <div className="space-y-2"><Label>Descrição *</Label><Input value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2"><Label>NCM</Label><Input value={form.ncm || ""} onChange={(e) => setForm({ ...form, ncm: e.target.value })} placeholder="0000.00.00" /></div>
+                    <div className="space-y-2"><Label>Preço Compra Padrão (BRL)</Label><Input type="number" step="0.01" value={form.preco_compra_padrao} onChange={(e) => setForm({ ...form, preco_compra_padrao: +e.target.value })} /></div>
+                  </div>
                 </>
               )}
             />

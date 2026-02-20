@@ -18,6 +18,162 @@ import { fmtDate, fmtMoney, fmtNumber, fmtPercent } from "@/lib/formatters";
 import { ImportacaoTimeline } from "@/components/ImportacaoTimeline";
 import { toast } from "sonner";
 
+// ---- Itens da Importação (sub-component) ----
+function ItensImportacao({ importacaoId }: { importacaoId: string }) {
+  const queryClient = useQueryClient();
+  const [itemForm, setItemForm] = useState({
+    produto_id: "",
+    quantidade: 1,
+    preco_unitario_moeda: 0,
+    margem_estimada_percentual: 0,
+    preco_venda_estimado_brl: 0,
+  });
+
+  const { data: produtos = [] } = useQuery({
+    queryKey: ["produtos"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("produtos" as any).select("*").order("codigo_item");
+      if (error) throw error;
+      return data as any[];
+    },
+  });
+
+  const { data: itens = [] } = useQuery({
+    queryKey: ["importacao_itens", importacaoId],
+    queryFn: async () => {
+      if (!importacaoId) return [];
+      const { data, error } = await supabase.from("importacao_itens" as any)
+        .select("*, produtos(codigo_item, descricao)")
+        .eq("importacao_id", importacaoId)
+        .order("created_at");
+      if (error) throw error;
+      return data as any[];
+    },
+    enabled: !!importacaoId,
+  });
+
+  const addItem = useMutation({
+    mutationFn: async () => {
+      const { error } = await (supabase.from("importacao_itens" as any) as any).insert({
+        importacao_id: importacaoId,
+        ...itemForm,
+        produto_id: itemForm.produto_id || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["importacao_itens", importacaoId] });
+      setItemForm({ produto_id: "", quantidade: 1, preco_unitario_moeda: 0, margem_estimada_percentual: 0, preco_venda_estimado_brl: 0 });
+      toast.success("Item adicionado!");
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const removeItem = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await (supabase.from("importacao_itens" as any) as any).delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["importacao_itens", importacaoId] }),
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const totalMoeda = itens.reduce((s: number, i: any) => s + (i.quantidade * i.preco_unitario_moeda), 0);
+
+  return (
+    <div className="space-y-4">
+      {!importacaoId && (
+        <p className="text-sm text-muted-foreground text-center py-4">Salve a importação primeiro para adicionar itens.</p>
+      )}
+      {importacaoId && (
+        <>
+          <div className="border rounded-lg p-4 space-y-3 bg-muted/30">
+            <h4 className="text-sm font-semibold">Adicionar Item</h4>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Produto</Label>
+                <Select value={itemForm.produto_id} onValueChange={(v) => {
+                  const prod = produtos.find((p: any) => p.id === v);
+                  setItemForm({ ...itemForm, produto_id: v, preco_unitario_moeda: prod?.preco_compra_padrao ?? 0 });
+                }}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                  <SelectContent>
+                    {produtos.map((p: any) => (
+                      <SelectItem key={p.id} value={p.id}>{p.codigo_item} — {p.descricao}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Qtd</Label>
+                <Input type="number" className="h-8 text-xs" value={itemForm.quantidade} onChange={(e) => setItemForm({ ...itemForm, quantidade: +e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Preço Unit. (moeda)</Label>
+                <Input type="number" step="0.0001" className="h-8 text-xs" value={itemForm.preco_unitario_moeda} onChange={(e) => setItemForm({ ...itemForm, preco_unitario_moeda: +e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Margem Est. (%)</Label>
+                <Input type="number" step="0.01" className="h-8 text-xs" value={itemForm.margem_estimada_percentual} onChange={(e) => setItemForm({ ...itemForm, margem_estimada_percentual: +e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Preço Venda Est. (BRL)</Label>
+                <Input type="number" step="0.01" className="h-8 text-xs" value={itemForm.preco_venda_estimado_brl} onChange={(e) => setItemForm({ ...itemForm, preco_venda_estimado_brl: +e.target.value })} />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => addItem.mutate()} disabled={!itemForm.produto_id || addItem.isPending}>
+                <Plus className="w-3 h-3 mr-1" /> Adicionar
+              </Button>
+            </div>
+          </div>
+
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Código</TableHead>
+                <TableHead>Descrição</TableHead>
+                <TableHead className="text-right">Qtd</TableHead>
+                <TableHead className="text-right">Preço Unit.</TableHead>
+                <TableHead className="text-right">Total Moeda</TableHead>
+                <TableHead className="text-right">Margem</TableHead>
+                <TableHead className="text-right">Venda Est.</TableHead>
+                <TableHead></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {itens.length === 0 ? (
+                <TableRow><TableCell colSpan={8} className="text-center py-6 text-muted-foreground text-sm">Nenhum item adicionado</TableCell></TableRow>
+              ) : itens.map((item: any) => (
+                <TableRow key={item.id}>
+                  <TableCell className="font-mono text-xs">{item.produtos?.codigo_item || "—"}</TableCell>
+                  <TableCell className="text-xs">{item.produtos?.descricao || "—"}</TableCell>
+                  <TableCell className="text-right text-xs">{fmtNumber(item.quantidade)}</TableCell>
+                  <TableCell className="text-right text-xs font-mono">{fmtNumber(item.preco_unitario_moeda)}</TableCell>
+                  <TableCell className="text-right text-xs font-mono">{fmtNumber(item.quantidade * item.preco_unitario_moeda)}</TableCell>
+                  <TableCell className="text-right text-xs">{item.margem_estimada_percentual != null ? `${fmtNumber(item.margem_estimada_percentual)}%` : "—"}</TableCell>
+                  <TableCell className="text-right text-xs font-mono">{item.preco_venda_estimado_brl ? fmtMoney(item.preco_venda_estimado_brl) : "—"}</TableCell>
+                  <TableCell>
+                    <Button size="sm" variant="ghost" className="text-destructive h-6 w-6 p-0" onClick={() => removeItem.mutate(item.id)}>
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+
+          {itens.length > 0 && (
+            <div className="flex justify-end text-sm font-semibold border-t pt-2">
+              Total: {fmtNumber(totalMoeda)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 const statusColors: Record<string, string> = {
   PEDIDO: "bg-info text-info-foreground",
   EMBARQUE: "bg-warning text-warning-foreground",
@@ -233,6 +389,7 @@ export default function Importacoes() {
       await supabase.from("eventos_financeiros").delete().eq("importacao_id", imp.importacao_id);
       await supabase.from("recebiveis").delete().eq("importacao_id", imp.importacao_id);
       await supabase.from("vendas_previsao").delete().eq("importacao_id", imp.importacao_id);
+      await (supabase.from("importacao_itens" as any) as any).delete().eq("importacao_id", imp.importacao_id);
       const { error } = await supabase.from("importacoes").delete().eq("id", imp.id);
       if (error) throw error;
     },
@@ -414,11 +571,12 @@ export default function Importacoes() {
               <DialogTitle>{editingId ? "Editar" : "Nova"} Importação</DialogTitle>
             </DialogHeader>
             <Tabs defaultValue="geral" className="mt-2">
-              <TabsList className="grid w-full grid-cols-5">
+              <TabsList className="grid w-full grid-cols-6">
                 <TabsTrigger value="geral">Geral</TabsTrigger>
                 <TabsTrigger value="prazos">Prazos & Etapas</TabsTrigger>
                 <TabsTrigger value="desembaraco">Desembaraço</TabsTrigger>
                 <TabsTrigger value="pagamentos">Pagamentos</TabsTrigger>
+                <TabsTrigger value="itens">Itens</TabsTrigger>
                 <TabsTrigger value="timeline">Timeline</TabsTrigger>
               </TabsList>
 
@@ -659,6 +817,10 @@ export default function Importacoes() {
                     </div>
                   </div>
                 </div>
+              </TabsContent>
+
+              <TabsContent value="itens" className="mt-4">
+                <ItensImportacao importacaoId={form.importacao_id} />
               </TabsContent>
 
               <TabsContent value="timeline" className="mt-4">
