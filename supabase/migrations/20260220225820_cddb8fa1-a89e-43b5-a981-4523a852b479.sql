@@ -1,0 +1,1 @@
+ALTER TABLE public.produtos ADD COLUMN IF NOT EXISTS moeda text NOT NULL DEFAULT 'USD';
