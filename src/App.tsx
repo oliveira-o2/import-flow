@@ -12,6 +12,7 @@ import Cadastros from "./pages/Cadastros";
 import Previa from "./pages/Previa";
 import Eventos from "./pages/Eventos";
 import Recebiveis from "./pages/Recebiveis";
+import FluxoCaixaCFO from "./pages/FluxoCaixaCFO";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -32,6 +33,7 @@ const App = () => (
             <Route path="/previa" element={<Previa />} />
             <Route path="/eventos" element={<Eventos />} />
             <Route path="/recebiveis" element={<Recebiveis />} />
+            <Route path="/fluxo-cfo" element={<FluxoCaixaCFO />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </AppLayout>

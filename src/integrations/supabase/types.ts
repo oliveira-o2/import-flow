@@ -191,21 +191,27 @@ export type Database = {
           created_at: string
           fornecedor_id: string
           id: string
+          limite_credito: number
           nome: string
+          tipo: string
         }
         Insert: {
           ativo?: boolean
           created_at?: string
           fornecedor_id: string
           id?: string
+          limite_credito?: number
           nome: string
+          tipo?: string
         }
         Update: {
           ativo?: boolean
           created_at?: string
           fornecedor_id?: string
           id?: string
+          limite_credito?: number
           nome?: string
+          tipo?: string
         }
         Relationships: []
       }
