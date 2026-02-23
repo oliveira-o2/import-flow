@@ -77,38 +77,66 @@ export default function Previa() {
 
   const confirmarMutation = useMutation({
     mutationFn: async () => {
-      const allPayloads: any[] = [];
+      let count = 0;
       for (const e of eventos) {
         const jurosVal = e._juros
           ? (e._juros_valor ? parseFloat(e._juros_valor) : (e._juros_perc ? e.valor_brl * parseFloat(e._juros_perc) / 100 : 0))
           : 0;
-        const valorFinal = Math.round((e.valor_brl + jurosVal) * 100) / 100;
 
-        const payload = {
+        // 1. Evento do PRINCIPAL (valor original, sem juros)
+        const payloadPrincipal = {
           importacao_id: e.importacao_id,
           evento_key: e.evento_key,
           categoria_id: e.categoria_id,
           fornecedor_id: e.fornecedor_id,
           competencia: e.competencia,
           vencimento: e.vencimento,
-          valor_brl: valorFinal,
+          valor_brl: Math.round(e.valor_brl * 100) / 100,
           pago: e._pago,
           data_liquidacao: e._data_liq || null,
-          descricao: e.descricao + (jurosVal > 0 ? ` (juros: ${fmtMoney(jurosVal)})` : ""),
+          descricao: e.descricao,
           numero_pedido: e.numero_pedido,
           parcela_n: e.parcela_n,
         };
-        const { data: existing } = await supabase.from("eventos_financeiros").select("id").eq("evento_key", e.evento_key).maybeSingle();
-        if (existing) {
-          await supabase.from("eventos_financeiros").update(payload).eq("id", existing.id);
+        const { data: existingPrincipal } = await supabase.from("eventos_financeiros").select("id").eq("evento_key", e.evento_key).maybeSingle();
+        if (existingPrincipal) {
+          await supabase.from("eventos_financeiros").update(payloadPrincipal).eq("id", existingPrincipal.id);
         } else {
-          await supabase.from("eventos_financeiros").insert(payload);
+          await supabase.from("eventos_financeiros").insert(payloadPrincipal);
+        }
+        count++;
+
+        // 2. Evento de JUROS (separado, se houver)
+        if (jurosVal > 0) {
+          const jurosKey = `${e.evento_key}|JUROS`;
+          const payloadJuros = {
+            importacao_id: e.importacao_id,
+            evento_key: jurosKey,
+            categoria_id: "JUROS",
+            fornecedor_id: e.fornecedor_id,
+            competencia: e.competencia,
+            vencimento: e.vencimento,
+            valor_brl: Math.round(jurosVal * 100) / 100,
+            pago: e._pago,
+            data_liquidacao: e._data_liq || null,
+            descricao: `Juros s/ ${e.categoria_id} ${e.parcela_n ? `P${e.parcela_n}` : ""} - ${e.importacao_id}`.trim(),
+            numero_pedido: e.numero_pedido,
+            parcela_n: e.parcela_n,
+          };
+          const { data: existingJuros } = await supabase.from("eventos_financeiros").select("id").eq("evento_key", jurosKey).maybeSingle();
+          if (existingJuros) {
+            await supabase.from("eventos_financeiros").update(payloadJuros).eq("id", existingJuros.id);
+          } else {
+            await supabase.from("eventos_financeiros").insert(payloadJuros);
+          }
+          count++;
         }
       }
+      return count;
     },
-    onSuccess: () => {
+    onSuccess: (count) => {
       queryClient.invalidateQueries({ queryKey: ["eventos_financeiros"] });
-      toast.success(`${eventos.length} eventos confirmados!`);
+      toast.success(`${count} eventos confirmados (principal + juros segregados)!`);
       setEventos([]);
     },
     onError: (e) => toast.error(e.message),
