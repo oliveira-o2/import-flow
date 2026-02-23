@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +16,7 @@ import { fmtDate, fmtMoney } from "@/lib/formatters";
 
 export default function Previa() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [eventos, setEventos] = useState<(EventoGerado & { _pago: boolean; _data_liq: string })[]>([]);
+  const [eventos, setEventos] = useState<(EventoGerado & { _pago: boolean; _data_liq: string; _juros: boolean; _juros_perc: string; _juros_valor: string })[]>([]);
   const queryClient = useQueryClient();
 
   const { data: importacoes = [] } = useQuery({
@@ -69,14 +70,20 @@ export default function Previa() {
           return;
         }
       }
-      allEventos.push(...evts.map(e => ({ ...e, _pago: false, _data_liq: "" })));
+      allEventos.push(...evts.map(e => ({ ...e, _pago: false, _data_liq: "", _juros: false, _juros_perc: "", _juros_valor: "" })));
     }
     setEventos(allEventos);
   };
 
   const confirmarMutation = useMutation({
     mutationFn: async () => {
+      const allPayloads: any[] = [];
       for (const e of eventos) {
+        const jurosVal = e._juros
+          ? (e._juros_valor ? parseFloat(e._juros_valor) : (e._juros_perc ? e.valor_brl * parseFloat(e._juros_perc) / 100 : 0))
+          : 0;
+        const valorFinal = Math.round((e.valor_brl + jurosVal) * 100) / 100;
+
         const payload = {
           importacao_id: e.importacao_id,
           evento_key: e.evento_key,
@@ -84,10 +91,10 @@ export default function Previa() {
           fornecedor_id: e.fornecedor_id,
           competencia: e.competencia,
           vencimento: e.vencimento,
-          valor_brl: e.valor_brl,
+          valor_brl: valorFinal,
           pago: e._pago,
           data_liquidacao: e._data_liq || null,
-          descricao: e.descricao,
+          descricao: e.descricao + (jurosVal > 0 ? ` (juros: ${fmtMoney(jurosVal)})` : ""),
           numero_pedido: e.numero_pedido,
           parcela_n: e.parcela_n,
         };
@@ -152,43 +159,100 @@ export default function Previa() {
                   <TableHead>Categoria</TableHead>
                   <TableHead>Descrição</TableHead>
                   <TableHead>Vencimento</TableHead>
-                  <TableHead>Valor BRL</TableHead>
-                  <TableHead>Pago</TableHead>
+                  <TableHead className="text-right">Valor BRL</TableHead>
+                  <TableHead className="text-center">Juros?</TableHead>
+                  <TableHead>% Juros</TableHead>
+                  <TableHead>Valor Juros</TableHead>
+                  <TableHead className="text-right">Total c/ Juros</TableHead>
+                  <TableHead className="text-center">Pago</TableHead>
                   <TableHead>Data Liquidação</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {eventos.map((e, i) => (
-                  <TableRow key={e.evento_key}>
-                    <TableCell className="font-mono text-xs">{e.importacao_id}</TableCell>
-                    <TableCell><Badge variant="outline" className="text-xs">{e.categoria_id}</Badge></TableCell>
-                    <TableCell className="text-sm">{e.descricao}</TableCell>
-                    <TableCell className="text-sm">{fmtDate(e.vencimento)}</TableCell>
-                    <TableCell className="font-mono text-sm">{fmtMoney(e.valor_brl)}</TableCell>
-                    <TableCell>
-                      <Checkbox
-                        checked={e._pago}
-                        onCheckedChange={(v) => {
-                          const ne = [...eventos];
-                          ne[i]._pago = !!v;
-                          setEventos(ne);
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        type="date"
-                        className="w-36 h-8 text-xs"
-                        value={e._data_liq}
-                        onChange={(ev) => {
-                          const ne = [...eventos];
-                          ne[i]._data_liq = ev.target.value;
-                          setEventos(ne);
-                        }}
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {eventos.map((e, i) => {
+                  const jurosCalc = e._juros
+                    ? (e._juros_valor ? parseFloat(e._juros_valor) || 0 : (e._juros_perc ? e.valor_brl * (parseFloat(e._juros_perc) || 0) / 100 : 0))
+                    : 0;
+                  const total = e.valor_brl + jurosCalc;
+                  return (
+                    <TableRow key={e.evento_key}>
+                      <TableCell className="font-mono text-xs">{e.importacao_id}</TableCell>
+                      <TableCell><Badge variant="outline" className="text-xs">{e.categoria_id}</Badge></TableCell>
+                      <TableCell className="text-sm">{e.descricao}</TableCell>
+                      <TableCell className="text-sm">{fmtDate(e.vencimento)}</TableCell>
+                      <TableCell className="font-mono text-sm text-right">{fmtMoney(e.valor_brl)}</TableCell>
+                      <TableCell className="text-center">
+                        <Switch
+                          checked={e._juros}
+                          onCheckedChange={(v) => {
+                            const ne = [...eventos];
+                            ne[i] = { ...ne[i], _juros: !!v, _juros_perc: "", _juros_valor: "" };
+                            setEventos(ne);
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {e._juros && (
+                          <Input
+                            type="number"
+                            step="0.01"
+                            placeholder="% a.m."
+                            className="w-20 h-8 text-xs"
+                            value={e._juros_perc}
+                            disabled={!!e._juros_valor}
+                            onChange={(ev) => {
+                              const ne = [...eventos];
+                              ne[i] = { ...ne[i], _juros_perc: ev.target.value };
+                              setEventos(ne);
+                            }}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {e._juros && (
+                          <Input
+                            type="number"
+                            step="0.01"
+                            placeholder="R$ direto"
+                            className="w-24 h-8 text-xs"
+                            value={e._juros_valor}
+                            disabled={!!e._juros_perc}
+                            onChange={(ev) => {
+                              const ne = [...eventos];
+                              ne[i] = { ...ne[i], _juros_valor: ev.target.value };
+                              setEventos(ne);
+                            }}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm text-right font-semibold">
+                        {jurosCalc > 0 ? fmtMoney(total) : "—"}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Checkbox
+                          checked={e._pago}
+                          onCheckedChange={(v) => {
+                            const ne = [...eventos];
+                            ne[i]._pago = !!v;
+                            setEventos(ne);
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          type="date"
+                          className="w-36 h-8 text-xs"
+                          value={e._data_liq}
+                          onChange={(ev) => {
+                            const ne = [...eventos];
+                            ne[i]._data_liq = ev.target.value;
+                            setEventos(ne);
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>
