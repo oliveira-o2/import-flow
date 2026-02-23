@@ -146,12 +146,35 @@ export default function Cadastros() {
           <Card className="glass-card"><CardContent className="pt-6">
             <CrudTab
               title="Fornecedor" queryKey="fornecedores" tableName="fornecedores"
-              columns={[{ key: "fornecedor_id", label: "ID" }, { key: "nome", label: "Nome" }, { key: "ativo", label: "Ativo" }]}
-              defaultForm={{ fornecedor_id: "", nome: "", ativo: true }} idField="fornecedor_id"
+              columns={[
+                { key: "fornecedor_id", label: "ID" },
+                { key: "nome", label: "Nome" },
+                { key: "tipo", label: "Tipo" },
+                { key: "limite_credito", label: "Limite Crédito", money: true },
+                { key: "ativo", label: "Ativo" },
+              ]}
+              defaultForm={{ fornecedor_id: "", nome: "", ativo: true, tipo: "Fornecedor", limite_credito: 0 }} idField="fornecedor_id"
               renderForm={(form, setForm, editing) => (
                 <>
                   <div className="space-y-2"><Label>ID *</Label><Input value={form.fornecedor_id} onChange={(e) => setForm({ ...form, fornecedor_id: e.target.value })} disabled={editing} /></div>
                   <div className="space-y-2"><Label>Nome *</Label><Input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></div>
+                  <div className="space-y-2">
+                    <Label>Tipo</Label>
+                    <Select value={form.tipo} onValueChange={(v) => setForm({ ...form, tipo: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Fornecedor">Fornecedor</SelectItem>
+                        <SelectItem value="Banco">Banco</SelectItem>
+                        <SelectItem value="Governo">Governo</SelectItem>
+                        <SelectItem value="Transporte">Transporte</SelectItem>
+                        <SelectItem value="Outros">Outros</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Limite de Crédito (BRL)</Label>
+                    <Input type="number" step="0.01" value={form.limite_credito} onChange={(e) => setForm({ ...form, limite_credito: +e.target.value })} />
+                  </div>
                   <div className="flex items-center gap-2"><Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} /><Label>Ativo</Label></div>
                 </>
               )}

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   BarChart3,
   Wallet,
+  TrendingUp,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -30,6 +31,7 @@ const menuItems = [
   { title: "Prévia Pagamentos", url: "/previa", icon: ClipboardList },
   { title: "Eventos Financeiros", url: "/eventos", icon: BarChart3 },
   { title: "Recebíveis", url: "/recebiveis", icon: Wallet },
+  { title: "Fluxo CFO", url: "/fluxo-cfo", icon: TrendingUp },
 ];
 
 export function AppSidebar() {
