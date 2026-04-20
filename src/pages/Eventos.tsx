@@ -14,6 +14,7 @@ import { format } from "date-fns";
 export default function Eventos() {
   const [filtroImportacao, setFiltroImportacao] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState("");
+  const [filtroEtiqueta, setFiltroEtiqueta] = useState("");
 
   const { data: eventos = [] } = useQuery({
     queryKey: ["eventos_financeiros"],
@@ -38,6 +39,7 @@ export default function Eventos() {
   const filtrados = eventos.filter(e => {
     if (filtroImportacao && !e.importacao_id.toLowerCase().includes(filtroImportacao.toLowerCase())) return false;
     if (filtroCategoria && !e.categoria_id?.toLowerCase().includes(filtroCategoria.toLowerCase())) return false;
+    if (filtroEtiqueta && !e.etiqueta?.toLowerCase().includes(filtroEtiqueta.toLowerCase())) return false;
     return true;
   });
 
@@ -91,6 +93,7 @@ export default function Eventos() {
       <div className="flex gap-4">
         <div className="space-y-1"><Label className="text-xs">Importação</Label><Input className="w-48" placeholder="Filtrar..." value={filtroImportacao} onChange={(e) => setFiltroImportacao(e.target.value)} /></div>
         <div className="space-y-1"><Label className="text-xs">Categoria</Label><Input className="w-48" placeholder="Filtrar..." value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} /></div>
+        <div className="space-y-1"><Label className="text-xs">Etiqueta</Label><Input className="w-48" placeholder="Filtrar..." value={filtroEtiqueta} onChange={(e) => setFiltroEtiqueta(e.target.value)} /></div>
       </div>
 
       <Card className="glass-card">
@@ -99,6 +102,7 @@ export default function Eventos() {
             <TableRow>
               <TableHead>Importação</TableHead>
               <TableHead>Categoria</TableHead>
+              <TableHead>Etiqueta</TableHead>
               <TableHead>Descrição</TableHead>
               <TableHead>Competência</TableHead>
               <TableHead>Vencimento</TableHead>
@@ -109,11 +113,12 @@ export default function Eventos() {
           </TableHeader>
           <TableBody>
             {filtrados.length === 0 ? (
-              <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Nenhum evento</TableCell></TableRow>
+              <TableRow><TableCell colSpan={9} className="text-center py-8 text-muted-foreground">Nenhum evento</TableCell></TableRow>
             ) : filtrados.map((e) => (
               <TableRow key={e.id}>
                 <TableCell className="font-mono text-xs">{e.importacao_id}</TableCell>
                 <TableCell><Badge variant="outline" className="text-xs">{e.categoria_id || "—"}</Badge></TableCell>
+                <TableCell><Badge variant="secondary" className="text-xs">{e.etiqueta || "—"}</Badge></TableCell>
                 <TableCell className="text-sm max-w-[200px] truncate">{e.descricao || "—"}</TableCell>
                 <TableCell className="text-sm">{fmtDate(e.competencia)}</TableCell>
                 <TableCell className="text-sm">{fmtDate(e.vencimento)}</TableCell>

@@ -114,6 +114,7 @@ export type Database = {
           created_at: string
           data_liquidacao: string | null
           descricao: string | null
+          etiqueta: string | null
           evento_key: string
           fornecedor_id: string | null
           id: string
@@ -130,6 +131,7 @@ export type Database = {
           created_at?: string
           data_liquidacao?: string | null
           descricao?: string | null
+          etiqueta?: string | null
           evento_key: string
           fornecedor_id?: string | null
           id?: string
@@ -146,6 +148,7 @@ export type Database = {
           created_at?: string
           data_liquidacao?: string | null
           descricao?: string | null
+          etiqueta?: string | null
           evento_key?: string
           fornecedor_id?: string | null
           id?: string
